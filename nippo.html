@@ -545,7 +545,39 @@ let METRICS = [];       // 自部署の数値項目（入力用）
 let METRICS_ALL = [];   // 全部署の項目（表示用）
 let REPORTS = [];       // 閲覧できる日報
 let TAB = 'write';
-let TODAY = new Date().toISOString().slice(0,10);
+/* 日付はすべて日本時間（JST）で扱う。toISOString() はUTCなので朝9時前は前日になってしまう */
+const JST_MS = 9 * 3600 * 1000;
+function jstYmd(d){
+  const t = d == null ? Date.now() : (d instanceof Date ? d.getTime() : new Date(d).getTime());
+  return new Date(t + JST_MS).toISOString().slice(0,10);
+}
+let TODAY = jstYmd();
+let WRITE_DAY = null;   // 日報入力画面を表示したときの日付（開きっぱなしで日付が変わったかの判定用）
+/* 画面を開いたまま日付をまたいでも「今日」を最新にする（変わったら true） */
+function refreshToday(){
+  const t = jstYmd();
+  if (t === TODAY) return false;
+  TODAY = t; return true;
+}
+/* 日報入力画面で扱っている日付。書きかけのまま日付をまたいだときは開いたときの日付を保つ */
+function curDay(){ return EDIT_DATE || (TAB === 'write' && WRITE_DAY) || TODAY; }
+function writeHasInput(){
+  const v = document.getElementById('view'); if (!v) return false;
+  return [...v.querySelectorAll('#f_voice,#f_rival,#f_industry,#f_thought,#f_good,#f_sub,input[id^="mt_"]')]
+    .some(el => String(el.value || '').trim() !== '');
+}
+function onDayMaybeChanged(){
+  if (!ME || !refreshToday()) return;
+  // 書きかけの日報は消さない（提出時にどちらの日付で出すか確認する）
+  if (TAB === 'write' && !EDIT_DATE && writeHasInput()){
+    toast('日付が変わりました（今日は ' + TODAY + '）。提出時に日付を確認します'); return; }
+  if (TAB === 'write') WRITE_DAY = null;
+  loadReports().then(render);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onDayMaybeChanged(); });
+window.addEventListener('focus', onDayMaybeChanged);
+window.addEventListener('pageshow', onDayMaybeChanged);
+setInterval(onDayMaybeChanged, 60000);
 let EDIT_DATE = null;   // 過去の日報を編集しているときの日付
 let LOAD_SAVED = false; // 提出済みの内容を読み込んで書き直すとき true
 let DEPTS = [];
@@ -658,11 +690,11 @@ async function boot(){
 }
 
 async function loadReports(fromDate){
-  const since = new Date(); since.setDate(since.getDate() - 30);
-  if (fromDate && fromDate < since.toISOString().slice(0,10)) {
+  const since = addDays(jstYmd(), -30);
+  if (fromDate && fromDate < since) {
     LOAD_FROM = fromDate;
-  } else if (!LOAD_FROM || since.toISOString().slice(0,10) < LOAD_FROM) {
-    LOAD_FROM = since.toISOString().slice(0,10);
+  } else if (!LOAD_FROM || since < LOAD_FROM) {
+    LOAD_FROM = since;
   }
   const { data, error } = await EC.supabase.from('daily_reports')
     .select('*, report_metric_values(' + (MT_NOTE_OK ? 'metric_id,value,comment,next_action,prev_check,pace' : 'metric_id,value')
@@ -892,7 +924,7 @@ const REL_KEY = 'nippo_release_seen';
    アプリを開いたままにしている人にも更新を届けるため、画面に戻ったときと30分ごとに
    公開中の nippo.html を確認し、BUILD が変わっていたら「再読み込み」の帯を出す。
    ※更新してアップロードするときは、この BUILD の値を必ず変えること。 */
-const BUILD = '2026-10-05b';
+const BUILD = '2026-11-25a';
 let BUILD_LAST = 0;
 async function checkBuild(){
   if (Date.now() - BUILD_LAST < 5 * 60000) return;   // 5分以内に確認済みなら何もしない
@@ -1311,7 +1343,7 @@ function friDaily(day){
   return typeof ndRead === 'function' && !!ndRead('d:' + day);   // 書きかけの日報があれば日報を出す日
 }
 function chooseFri(mode){
-  const day = EDIT_DATE || TODAY;
+  const day = curDay();
   try { mode === 'daily' ? localStorage.setItem(friKey(day), 'daily') : localStorage.removeItem(friKey(day)); } catch(e){}
   if (mode === 'weekly'){ go('weekly'); return; }
   render(); drawHeaderStats();
@@ -1343,14 +1375,13 @@ function myStreak(){
   const mine = {};
   REPORTS.forEach(r => { if (r.author_id === ME.id) mine[r.report_date] = r.status; });
   let n = 0;
-  const d = new Date();
-  for (let i = 0; i < 120; i++){
-    const key = d.toISOString().slice(0,10);
-    const dow = d.getDay();
+  let key = TODAY;
+  for (let i = 0; i < 120; i++, key = addDays(key, -1)){
+    const dow = dowOf(key);
     const st = mine[key];
-    if (st === 'off' || dow === 0 || dow === 6 || isWeeklyDay(key)){ d.setDate(d.getDate() - 1); continue; }  // 休み・土日・金曜（週次の日）は飛ばす
-    if (st){ n++; d.setDate(d.getDate() - 1); continue; }
-    if (key === TODAY){ d.setDate(d.getDate() - 1); continue; }  // 今日はまだ未提出でも切らない
+    if (st === 'off' || dow === 0 || dow === 6 || isWeeklyDay(key)) continue;  // 休み・土日・金曜（週次の日）は飛ばす
+    if (st){ n++; continue; }
+    if (key === TODAY) continue;  // 今日はまだ未提出でも切らない
     break;
   }
   return n;
@@ -1358,15 +1389,13 @@ function myStreak(){
 function monthRate(){
   const from = TODAY.slice(0,8) + '01';
   let target = 0, done = 0;
-  const d = new Date(from), end = new Date(TODAY);
   const mine = {};
   REPORTS.forEach(r => { if (r.author_id === ME.id) mine[r.report_date] = r.status; });
-  while (d <= end){
-    const key = d.toISOString().slice(0,10), dow = d.getDay();
+  for (let key = from; key <= TODAY; key = addDays(key, 1)){
+    const dow = dowOf(key);
     if (dow !== 0 && dow !== 6 && !isWeeklyDay(key) && mine[key] !== 'off'){
       target++; if (mine[key]) done++;
     }
-    d.setDate(d.getDate() + 1);
   }
   return target ? Math.round(done / target * 100) : 0;
 }
@@ -1503,7 +1532,7 @@ document.addEventListener('input', e => {
   }
 });
 
-function go(k){ TAB = k; render(); window.scrollTo(0,0); }
+function go(k){ if (k !== TAB) WRITE_DAY = null; TAB = k; render(); window.scrollTo(0,0); }
 function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('on');
   setTimeout(()=>t.classList.remove('on'), 2200); }
 /* 本文中のURLをクリックできるリンクにする（エスケープ後に適用するので安全） */
@@ -1583,7 +1612,7 @@ function mnIntro(){
 }
 /* 数値1項目ぶんの入力ブロック */
 function mtBlock(m, mine){
-  const day = EDIT_DATE || TODAY;
+  const day = curDay();
   const wk = mondayOf(new Date(day));
   const sofar = actualSum(m.id, wk, prevDay(day));
   const tgt = m.tgt;
@@ -1629,7 +1658,7 @@ function mtUpdate(id){
   const el = document.getElementById('mt_' + id);
   const j = document.getElementById('mnj_' + id); if (!el || !j) return;
   const raw = String(el.value).trim();
-  const day = EDIT_DATE || TODAY;
+  const day = curDay();
   const u = esc(info.unit);
   const p = mtPace(id, info.tgt, day, raw === '' ? 0 : Number(raw));
   const state = raw === '' ? '' : p.state;
@@ -1750,7 +1779,11 @@ function vWeeklyChoice(day){
 }
 
 function vWrite(){
-  const day = EDIT_DATE || TODAY;
+  refreshToday();
+  // 日付が変わっていても、書きかけがあるときは開いたときの日付のまま（提出時に確認）
+  if (WRITE_DAY && WRITE_DAY !== TODAY && !writeHasInput()) WRITE_DAY = null;
+  const day = curDay();
+  WRITE_DAY = EDIT_DATE ? null : day;
   Object.keys(MT_INFO).forEach(k => delete MT_INFO[k]);
   setTimeout(mtRefreshAll, 80);
   // 別の週の日報を開いたら、その週の承認済み目標を読み直す
@@ -1838,7 +1871,7 @@ function vWrite(){
     <h3>今日いちばん重要な情報の扱い</h3>
     <select id="f_imp">${IMP.map(([v2,t]) =>
       `<option value="${v2}"${mine && mine.importance===v2 ? ' selected':''}>${t}</option>`).join('')}</select>
-    ${ccPickerHtml(EDIT_DATE || TODAY)}
+    ${ccPickerHtml(curDay())}
     ${ME.manager_id && USERS.some(u => u.id === ME.manager_id)
       ? `<p class="note" style="margin-top:8px">提出すると、直属上司（<b>${esc(uname(ME.manager_id))}</b>）の確認画面に必ず届きます。</p>`
       : `<p class="note" style="margin-top:8px;color:var(--warn)"><b>直属上司が設定されていないため、提出できません。</b>管理者に上司の設定を依頼してください。</p>`}
@@ -1876,9 +1909,8 @@ async function markRangeOff(){
   if (!f){ toast('開始日を選んでください'); return; }
   if (t < f){ toast('終了日が開始日より前になっています'); return; }
   const rows = [];
-  for (let d = new Date(f); d <= new Date(t); d.setDate(d.getDate() + 1)){
-    rows.push({ author_id: ME.id, report_date: d.toISOString().slice(0,10),
-                status: 'off', importance: 2 });
+  for (let key = f; key <= t && rows.length <= 62; key = addDays(key, 1)){
+    rows.push({ author_id: ME.id, report_date: key, status: 'off', importance: 2 });
   }
   if (rows.length > 62){ toast('一度に登録できるのは2か月分までです'); return; }
   if (!confirm(f + ' 〜 ' + t + ' の ' + rows.length + '日間を休みとして登録します。よろしいですか。')) return;
@@ -1889,7 +1921,8 @@ async function markRangeOff(){
 }
 
 async function markDayOff(){
-  const day = EDIT_DATE || TODAY;
+  refreshToday();
+  const day = curDay();
   if (!confirm(day + ' を「休み」として登録します。よろしいですか。')) return;
   const { error } = await EC.supabase.from('daily_reports').upsert(
     { author_id: ME.id, report_date: day, status: 'off', importance: 2 },
@@ -1917,7 +1950,19 @@ async function submitReport(scheduled){
   const pub = scheduled ? (document.getElementById('f_publish') || {}).value : '';
   if (scheduled && !pub){ toast('提出したい日時を選んでください'); return; }
   const g = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-  const day = EDIT_DATE || TODAY;
+  refreshToday();
+  let day = curDay();
+  // 入力画面を開いた後に日付が変わっていたら、どちらの日の日報かを本人に確認する
+  if (!EDIT_DATE && day !== TODAY){
+    const md = ymd => Number(ymd.slice(5,7)) + '/' + Number(ymd.slice(8,10)) + '（' + DOW_JP[dowOf(ymd)] + '）';
+    const opened = day;
+    const useToday = confirm('この画面を開いた後に日付が変わっています。\n\n'
+      + '［OK］今日 ' + md(TODAY) + ' の日報として提出\n'
+      + '［キャンセル］' + md(opened) + ' の日報として提出');
+    day = useToday ? TODAY : opened;
+    if (useToday && REPORTS.some(r => r.author_id === ME.id && r.report_date === TODAY && r.status !== 'off')
+        && !confirm(md(TODAY) + ' はすでに提出済みです。この内容で置き換えますか？')) return;
+  }
   const body = {
     author_id: ME.id, report_date: day,
     voice: g('f_voice'), rival: g('f_rival'), industry: g('f_industry'),
@@ -1971,8 +2016,8 @@ async function submitReport(scheduled){
   await loadReports();
   toast(scheduled ? '予約しました。指定時刻に自動で提出されます'
                   : (EDIT_DATE ? '更新しました' : '提出しました'));
-  ndClearDaily(day); ND_SKIP = true;
-  EDIT_DATE = null; LOAD_SAVED = false; CC_SEL = null; ND_ANCHOR = null; ND_CUR = null;
+  ndClearDaily(day); if (WRITE_DAY && WRITE_DAY !== day) ndClearDaily(WRITE_DAY); ND_SKIP = true;
+  EDIT_DATE = null; LOAD_SAVED = false; CC_SEL = null; ND_ANCHOR = null; ND_CUR = null; WRITE_DAY = null;
   go('feed');
 }
 
@@ -2996,8 +3041,7 @@ function salvage(t){
 }
 function cut(s, n){ return s ? String(s).replace(/\s+/g,' ').slice(0, n) : ''; }
 function packReports(list, days, len){
-  const from = new Date(); from.setDate(from.getDate() - (days || 21));
-  const f = from.toISOString().slice(0,10);
+  const f = addDays(jstYmd(), -(days || 21));
   return list.filter(r => r.report_date >= f).slice(0, 160).map(r => ({
     id: r.id.slice(0,8), who: uname(r.author_id), dept: udept(r.author_id), date: r.report_date,
     voice: cut(r.voice, len||300), rival: cut(r.rival, len||300),
@@ -3017,8 +3061,7 @@ const LAYERS = [
 let AI_DAYS = 21;
 async function setAiDays(v){
   AI_DAYS = Number(v) || 21;
-  const from = new Date(); from.setDate(from.getDate() - AI_DAYS);
-  const f = from.toISOString().slice(0,10);
+  const f = addDays(jstYmd(), -AI_DAYS);
   if (f < LOAD_FROM){ toast('過去の日報を読み込んでいます…'); await loadReports(f); }
   render();
 }
@@ -3302,8 +3345,8 @@ async function srToTasks(){
 const ND_PREFIX = 'nippo_draft';
 const ND_FORMS = {
   write:  { anchor: 'f_voice', re: /^(f_voice|f_rival|f_industry|f_thought|f_good|f_sub|f_attach|f_imp|mt_.+|mn_.+)$/,
-            key: () => 'd:' + (EDIT_DATE || TODAY),
-            serverAt: () => { const r = REPORTS.find(x => x.author_id === ME.id && x.report_date === (EDIT_DATE || TODAY));
+            key: () => 'd:' + curDay(),
+            serverAt: () => { const r = REPORTS.find(x => x.author_id === ME.id && x.report_date === curDay());
                               return r && r.status !== 'off' ? (r.updated_at || r.created_at || '') : ''; } },
   weekly: { anchor: 'w_cause', re: /^(w_cause|w_action|w_consult|wt_.+)$/,
             key: () => 'w:' + (typeof WEEK_START !== 'undefined' ? WEEK_START : ''),
@@ -3384,7 +3427,7 @@ function ndDiscard(){
 }
 /* 提出済みの日報を読み込むときは、入力途中の下書きを捨ててから読む */
 function ndLoadSaved(){
-  const k = 'd:' + (EDIT_DATE || TODAY);
+  const k = 'd:' + curDay();
   if (ndRead(k) && !confirm('入力途中（一時保存）の内容は破棄され、提出済みの内容に置き換わります。よろしいですか。')) return;
   ndClear(k); ND_ANCHOR = null; ND_SKIP = true; LOAD_SAVED = true; render();
 }
@@ -5117,11 +5160,13 @@ const APPROVAL_STRICT = false;
 
 function mondayOf(d){
   const dow = ME.week_start_dow == null ? 1 : ME.week_start_dow;
-  const x = new Date(d); const diff = (x.getDay() - dow + 7) % 7;
-  x.setDate(x.getDate() - diff);
-  return x.toISOString().slice(0,10);
+  const ymd = typeof d === 'string' ? d.slice(0,10) : jstYmd(d);
+  return addDays(ymd, -((dowOf(ymd) - dow + 7) % 7));
 }
-function addDays(ymd, n){ const d = new Date(ymd); d.setDate(d.getDate() + n); return d.toISOString().slice(0,10); }
+function addDays(ymd, n){
+  const d = new Date(String(ymd).slice(0,10) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0,10);
+}
 
 async function loadGoals(){
   const { data } = await EC.supabase.from('quarter_goals')
@@ -5149,8 +5194,7 @@ function weeklyMembers(){
 /* 日報の数値から期間内の実績を合計する */
 /* その日の前日（週の途中経過を出すのに使う） */
 function prevDay(d){
-  const t = new Date(d); t.setDate(t.getDate() - 1);
-  return t.toISOString().slice(0,10);
+  return addDays(typeof d === 'string' ? d.slice(0,10) : jstYmd(d), -1);
 }
 /* 達成率。目標が0の項目は「発生させないこと」が目標なので、0件なら100%とする */
 /* その目標が誰に向けたものかを短く返す */
@@ -7744,8 +7788,7 @@ let RES_FROM = '', RES_TO = '', RES_UNIT = 'dept', RES_DEPT = '';
 
 function vResult(){
   if (!RES_FROM){
-    const d = new Date(); d.setDate(d.getDate() - 27);
-    RES_FROM = d.toISOString().slice(0,10); RES_TO = TODAY;
+    RES_FROM = addDays(TODAY, -27); RES_TO = TODAY;
   }
   setTimeout(drawResult, 0);
   return `<h2>実績一覧</h2>
@@ -7783,8 +7826,7 @@ async function applyResult(){
   render();
 }
 async function quickResult(days){
-  const d = new Date(); d.setDate(d.getDate() - days + 1);
-  RES_FROM = d.toISOString().slice(0,10); RES_TO = TODAY;
+  RES_FROM = addDays(TODAY, -days + 1); RES_TO = TODAY;
   if (RES_FROM < LOAD_FROM){ toast('過去の日報を読み込んでいます…'); await loadReports(RES_FROM); }
   render();
 }
