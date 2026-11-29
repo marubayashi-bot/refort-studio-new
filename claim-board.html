@@ -77,6 +77,12 @@ dt{color:var(--sub);font-size:12px} dd{margin:0;white-space:pre-wrap}
 #loading{padding:60px;text-align:center;color:var(--sub)}
 .err{background:var(--redbg);color:var(--red);padding:16px;border-radius:8px}
 a{color:var(--blue)}
+.aibox{border:1px solid #c9d6ee;background:#f6f9ff;border-radius:10px;padding:14px 16px}
+.aibox h5{margin:12px 0 4px;font-size:12px;color:var(--navy)}
+.aibox ul{margin:4px 0 0 18px;padding:0} .aibox li{margin:3px 0;font-size:13px}
+.btn{border:1px solid var(--navy2);background:var(--navy2);color:#fff;border-radius:6px;padding:7px 14px;font-size:13px;cursor:pointer}
+.btn.ghost{background:#fff;color:var(--navy2)} .btn:disabled{opacity:.5;cursor:wait}
+.warn{background:var(--amberbg);color:var(--amber);border-radius:6px;padding:8px 10px;font-size:12px;margin:8px 0}
 header .ec-badge{color:#fff} header .ec-badge .role{background:rgba(255,255,255,.18);color:#fff} header .ec-badge .out{color:#cfd8e6}
 </style>
 </head>
@@ -341,6 +347,7 @@ function openClaim(no){
     <div class="db">
     <div class="sec"><h4>進み具合</h4><div class="steps">${steps.map(s=>`<div class="step ${s[2]?'ng':(s[1]?'done':'')}">${s[0]}</div>`).join('')}</div></div>
     ${al.length?`<div class="sec"><h4>方針どおりにできていない点</h4>${al.map(a=>`<div style="margin:4px 0"><span class="chip ${a.red?'c-red':'c-amber'}">${a.label}</span> <span class="small muted">${a.desc}</span></div>`).join('')}</div>`:''}
+    <div class="sec" id="aiSec"><h4>AI分析</h4><div class="muted small">読み込み中…</div></div>
     <div class="sec"><h4>基本情報</h4><dl>
       ${row('ステータス',statusChip(v(c,K.status)))}${row('区分・深刻度',esc(v(c,K.kind))+'　'+esc(v(c,K.sev)))}
       ${row('安全案件',v(c,K.safety)==='はい'?'<span class="chip c-red">はい</span>':esc(v(c,K.safety)))}
@@ -370,9 +377,122 @@ function openClaim(no){
     </div>`;
   document.getElementById('drawer').innerHTML = h;
   document.getElementById('drawer').classList.add('open'); document.getElementById('shade').classList.add('open');
+  loadAI(c);
 }
 function closeDrawer(){ document.getElementById('drawer').classList.remove('open'); document.getElementById('shade').classList.remove('open'); }
 function pctCell(x){ return (blank(x)||isNaN(x)) ? '—' : Math.round(Number(x)*1000)/10+'%'; }
+
+/* ===== AI分析（部門長以上が実行。結果は案として表示し、台帳には書き込まない） ===== */
+const AI_KINDS = ['説明・約束の不足','確認漏れ','工程・段取り','施工品質','連絡・報告の遅れ','契約・書類','設備・機器の不具合','その他'];
+const AI_WHERE = ['フロー','マニュアル','チェックリスト','スケジュール','教育','ルール'];
+const canAI = () => !!(window.EC && EC.me && ['admin','manager'].includes(EC.me.role));
+const digest = c => { const s = [K.fact,K.voice,K.action,K.cause,K.causeKind,K.related].map(k=>String(v(c,k))).join('|'); let x=0; for (let i=0;i<s.length;i++){ x=(x*31+s.charCodeAt(i))|0; } return String(x); };
+const AI_SYSTEM = `あなたは株式会社アースコム（太陽光発電所の再生・保守・売買の会社）のクレーム再発防止を支援する分析担当です。
+会社の第19期経営計画書「クレームに関する方針」の要点：
+基本（1）全ての業務に最優先（2）発生の責任は一切追及しない。責任は社長（3）当事者と上司がお詫びと事実確認に行く。対応は原則一人で行わない（4）上司不在時は同じ職責以上が対応
+対処（1）事実だけをすぐ上司に報告（2）お客様への第一報は30分以内（3）解決まで何回でも足を運び、対応ごとに中間報告（5）費用発生・訴訟につながるものは当日中にクレーム報告書を社長へ（6）事故・火災・感電・発電停止等は人命と安全確保を最優先
+解決（1）「もうよい」で解決。ただし安全性・設備の正常稼働・是正措置の完了を確認（2）損失は社長が決裁
+対策（1）毎月の会議で共有（2）原因を人ではなく仕組み・業務プロセスから検証し、改善策を決定・実行
+クレーマーに関する方針：不当要求は単独判断しない、その場で約束や金銭提示をしない、上司・法務経理部門・社長へ報告
+守ること：
+・事実と、推測・感想をはっきり分ける。台帳に書かれていないことを事実として書かない
+・当事者個人を評価・非難しない。原因は手順・ルール・確認の仕組み・情報共有・教育の欠けとして書く
+・再発防止策は、誰が見ても実行したか確認できる具体的な行動にする
+・お客様への謝罪文や回答文そのものは書かない（判断と伝達は人が行う）
+・出力は指定のJSONだけ。前後に説明文を付けない`;
+function aiPrompt(c){
+  const cand = similarPast(v(c,K.fact)+' '+v(c,K.cause)+' '+v(c,K.item)+' '+v(c,K.voice), 12);
+  const rel = String(v(c,K.related)).split(/[,、\s]+/).filter(Boolean);
+  D.past.filter(x=>rel.includes(String(v(x,P.no))) && !cand.includes(x)).forEach(x=>cand.unshift(x));
+  const cut = (s,n) => String(s||'').replace(/\s+/g,' ').slice(0,n);
+  const caseTxt = [['管理No',K.no],['発生日',K.date],['区分',K.kind],['安全案件',K.safety],['深刻度',K.sev],['事業',K.biz],['部門',K.dept],['顧客名',K.cust],['商品・案件名',K.item],['当事者',K.party],['同行者',K.partner],['上司',K.boss],['受付時刻',K.recv],['お客様への第一報時刻',K.first],['第一報までの分',K.firstMin],['クレーム内容（事実）',K.fact],['お客様の声',K.voice],['対応内容',K.action],['損失の発生',K.loss],['確定損失金額',K.lossFix],['報告書の提出日',K.reportDate],['原因区分（現在の記入）',K.causeKind],['原因（現在の記入）',K.cause],['ステータス',K.status],['関連する過去事例',K.related]]
+    .map(([l,k])=>`${l}：${[K.date,K.reportDate].includes(k)?day(v(c,k)):([K.recv,K.first].includes(k)?hm(v(c,k)):cut(v(c,k),600))}`).join('\n');
+  const ms = D.measures.filter(m=>v(m,M.claim)===v(c,K.no)).map(m=>`・${cut(v(m,M.what),200)}（${v(m,M.where)}／${v(m,M.state)}）`).join('\n') || 'なし';
+  const pastTxt = cand.map(x=>`[${v(x,P.no)}] ${day(v(x,P.date))} 事実：${cut(v(x,P.fact),220)} ／当時の要因：${cut(v(x,P.cause),220)} ／当時の改善ルール：${cut(v(x,P.improve),180)} ／今も守られているか：${v(x,P.kept)||'未確認'}`).join('\n') || 'なし';
+  return `次のクレーム案件を分析してください。
+
+【案件】
+${caseTxt}
+
+【登録済みの再発防止策】
+${ms}
+
+【過去事例の候補（旧クレーム報告書から自動で選んだもの。関係のないものは無視する）】
+${pastTxt}
+
+次のJSONだけを出力してください。
+{
+ "summary": "何が起きたかを2文で",
+ "facts": ["台帳から読み取れる事実"],
+ "assumptions": ["推測・感想・未確認のこと（確認が必要なもの）"],
+ "whys": ["なぜ1","なぜ2","なぜ3","なぜ4","なぜ5（仕組みの欠けにたどり着くまで）"],
+ "system_causes": ["仕組み・業務プロセスの欠け"],
+ "cause_kind": "${AI_KINDS.join('｜')} のどれか1つ",
+ "measures": [{"content":"具体的な再発防止策","where":"${AI_WHERE.join('｜')} のどれか","check":"実行したかの確認方法"}],
+ "policy_gaps": [{"clause":"例：対処（2）","point":"方針どおりにできていない点。台帳から判断できない場合は書かない"}],
+ "past_matches": [{"no":"P-xxx","same_point":"今回と同じ点","rule_then":"当時決めた改善ルール","kept":"守られていなかった可能性が高い｜守られていた｜判断できない"}],
+ "customer_notes": ["お客様へ伝えるときに注意すること（過去に信頼を失った言い方を避ける）"],
+ "boss_checks": ["上司が現場で確認すべきこと"]
+}`;
+}
+function parseAI(t){ const a=t.indexOf('{'), b=t.lastIndexOf('}'); if(a<0||b<a) throw new Error('AIの結果を読み取れませんでした'); return JSON.parse(t.slice(a,b+1)); }
+function aiList(title, arr, fmt){ arr = (arr||[]).filter(Boolean); if(!arr.length) return ''; return `<h5>${title}</h5><ul>${arr.map(x=>`<li>${fmt?fmt(x):esc(x)}</li>`).join('')}</ul>`; }
+function renderAI(c, row){
+  const box = document.getElementById('aiSec'); if(!box) return;
+  const can = canAI();
+  let h = `<h4>AI分析</h4>`;
+  if (!row){
+    h += can ? `<div class="small muted" style="margin-bottom:8px">台帳と過去事例${D.past.length}件をもとに、原因の深掘り・再発防止策・過去事例との照合をAIが案として出します（1分ほどかかります）。</div><button class="btn" id="aiRun" onclick="runAI('${esc(v(c,K.no))}')">AIで分析する</button>`
+             : `<div class="small muted">まだAI分析はありません。AI分析は部門長以上が実行できます。</div>`;
+    box.innerHTML = h; return;
+  }
+  const r = row.result || {};
+  const stale = row.input_digest && row.input_digest !== digest(c);
+  const when = new Date(row.created_at); const ws = `${when.getFullYear()}/${when.getMonth()+1}/${when.getDate()} ${String(when.getHours()).padStart(2,'0')}:${String(when.getMinutes()).padStart(2,'0')}`;
+  h += `<div class="aibox"><div class="small muted">${ws}　実行：${esc(row.created_by||'')}　${row.decision?`<span class="chip ${row.decision==='不採用'?'c-gray':'c-green'}">${esc(row.decision)}</span> ${esc(row.decided_by||'')}${row.decision_note?'：'+esc(row.decision_note):''}`:'<span class="chip c-amber">採否未記入</span>'}</div>
+    <div class="warn">AIの案です。判断は上司が行い、採用した内容は台帳に記入してください（お客様への正しい姿勢 11）。</div>
+    ${stale?'<div class="warn">分析した後に台帳の内容が変わっています。必要なら再分析してください。</div>':''}
+    ${r.summary?`<p style="margin:6px 0">${esc(r.summary)}</p>`:''}
+    ${aiList('事実', r.facts)}
+    ${aiList('推測・未確認（確認が必要）', r.assumptions)}
+    ${aiList('なぜなぜ', r.whys)}
+    ${aiList('仕組み・業務プロセスの欠け', r.system_causes)}
+    ${r.cause_kind?`<h5>原因区分の案</h5><div><span class="chip c-blue">${esc(r.cause_kind)}</span>${v(c,K.causeKind)&&v(c,K.causeKind)!==r.cause_kind?` <span class="small muted">（台帳：${esc(v(c,K.causeKind))}）</span>`:''}</div>`:''}
+    ${aiList('再発防止策の案', r.measures, m=>`${esc(m.content)} <span class="chip c-blue">${esc(m.where||'')}</span>${m.check?`<div class="small muted">確認方法：${esc(m.check)}</div>`:''}`)}
+    ${aiList('方針どおりにできていない点', r.policy_gaps, g=>`<b>${esc(g.clause||'')}</b> ${esc(g.point||'')}`)}
+    ${aiList('過去事例との照合', r.past_matches, m=>{ const x=D.past.find(p=>String(v(p,P.no))===String(m.no)); return `<b>${esc(m.no)}</b>${x?` <a target="_blank" href="${rowLink(D.gids.past||0,x._row)}">台帳</a>`:''} ${esc(m.same_point||'')}${m.rule_then?`<div class="small muted">当時のルール：${esc(m.rule_then)}</div>`:''}${m.kept?` <span class="chip ${/守られていなかった/.test(m.kept)?'c-red':'c-gray'}">${esc(m.kept)}</span>`:''}`; })}
+    ${aiList('お客様へ伝えるときの注意', r.customer_notes)}
+    ${aiList('上司が現場で確認すること', r.boss_checks)}
+    ${can?`<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input id="aiNote" placeholder="採否のメモ（任意）" style="flex:1;min-width:180px;padding:7px 10px;border:1px solid var(--line);border-radius:6px" value="${esc(row.decision_note||'')}">
+      ${['採用','修正して採用','不採用'].map(d=>`<button class="btn ${row.decision===d?'':'ghost'}" onclick="decideAI('${row.id}','${d}','${esc(v(c,K.no))}')">${d}</button>`).join('')}
+      <button class="btn ghost" id="aiRun" onclick="runAI('${esc(v(c,K.no))}')">再分析</button></div>`:''}
+  </div>`;
+  box.innerHTML = h;
+}
+function loadAI(c){
+  if (!window.EC || !EC.supabase) { renderAI(c, null); return; }
+  EC.supabase.from('claim_ai').select('*').eq('claim_no', String(v(c,K.no))).eq('kind','case').order('created_at',{ascending:false}).limit(1)
+    .then(r=>{ renderAI(c, r.data && r.data[0]); });
+}
+function runAI(no){
+  const c = D.claims.find(x=>String(v(x,K.no))===String(no)); if(!c || !canAI()) return;
+  const b = document.getElementById('aiRun'); if (b){ b.disabled = true; b.textContent = 'AIが分析しています…'; }
+  EC.supabase.functions.invoke('ai', { body: { system: AI_SYSTEM, prompt: aiPrompt(c), max_tokens: 4000 } })
+    .then(r=>{
+      if (r.error) throw r.error;
+      const result = parseAI((r.data && r.data.text) || '');
+      return EC.supabase.from('claim_ai').insert({ claim_no: String(no), kind:'case', result, input_digest: digest(c), created_by: EC.me.full_name || EC.me.email }).select().single();
+    })
+    .then(r=>{ if (r.error) throw r.error; renderAI(c, r.data); })
+    .catch(e=>{ const box=document.getElementById('aiSec'); if(box) box.insertAdjacentHTML('beforeend', `<div class="err" style="margin-top:8px">AI分析に失敗しました：${esc(e.message||e)}</div>`); if (b){ b.disabled=false; b.textContent='AIで分析する'; } });
+}
+function decideAI(id, d, no){
+  const c = D.claims.find(x=>String(v(x,K.no))===String(no));
+  const note = (document.getElementById('aiNote')||{}).value || null;
+  EC.supabase.from('claim_ai').update({ decision: d, decision_note: note, decided_by: EC.me.full_name || EC.me.email, decided_at: new Date().toISOString() }).eq('id', id).select().single()
+    .then(r=>{ if (!r.error) renderAI(c, r.data); });
+}
 
 /* ===== 再発防止策 ===== */
 function measures(){
@@ -517,6 +637,7 @@ function guide(){
   <div class="card"><b>再発防止策</b><p class="small">期限超過と効果確認の予定。対策ごとに実行まで追いかけます。</p></div>
   <div class="card"><b>勉強会</b><p class="small">まだ教材にしていない事例と、開催記録・受講率。</p></div>
   <div class="card"><b>事例ライブラリ</b><p class="small">今期の事例を原因・対策とあわせて検索します。</p></div>
+  <div class="card"><b>AI分析（部門長以上）</b><p class="small">案件の詳細で「AIで分析する」を押すと、原因のなぜなぜ・再発防止策・過去事例との照合をAIが案として出します。判断は上司が行い、採否を記録して、採用した内容を台帳に記入します。</p></div>
   <div class="card"><b>振り返り（過去の過ち）</b><p class="small">旧クレーム報告書の過去事例を検索し、当時の改善ルールが今も守られているかを振り返ります。作業・商談の前の事前チェックに使います。</p></div></div>
   <h2>知っておくこと</h2><div class="card small" style="line-height:1.9">
   ・台帳の変更は数分以内にアプリへ反映されます。すぐ反映したいときは台帳のメニュー「クレームゼロ・ボード」→「今すぐアプリに反映」。<br>
