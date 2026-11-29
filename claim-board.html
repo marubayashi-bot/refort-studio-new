@@ -98,6 +98,8 @@ header .ec-badge{color:#fff} header .ec-badge .role{background:rgba(255,255,255,
   <button data-v="measures">再発防止策</button>
   <button data-v="study">勉強会</button>
   <button data-v="library">事例ライブラリ</button>
+  <button data-v="review">振り返り（過去の過ち）</button>
+  <button data-v="guide">使い方</button>
 </nav>
 <main id="main"><div id="loading">台帳を読み込んでいます…</div></main>
 <div id="shade" onclick="closeDrawer()"></div>
@@ -112,11 +114,12 @@ const K = {
   loss:'損失の発生', lossEst:'予測損失金額（円）', lossFix:'確定損失金額（円）', pres:'社長決裁', reportDate:'クレーム報告書の提出日', sameDay:'当日提出',
   causeKind:'原因区分', cause:'原因（仕組み・業務プロセスから）', status:'ステータス', okDate:'「もうよい」と言われた日',
   chkSafe:'安全性の確認', chkRun:'設備の正常稼働の確認', chkFix:'是正措置の完了', days:'解決までの日数',
-  cBoss:'上司チェック', cExec:'経営幹部チェック', cVp:'副社長チェック', note:'備考'
+  cBoss:'上司チェック', cExec:'経営幹部チェック', cVp:'副社長チェック', note:'備考', related:'関連する過去事例（管理No）'
 };
 const M = { no:'対策No', claim:'管理No（クレーム台帳）', cause:'原因（台帳から自動）', what:'対策の内容', where:'反映先', owner:'責任者', due:'期限', state:'実施状況', done:'完了日', c1:'効果確認日（1回目）', c2:'効果確認日（2回目）', again:'同一原因の再発', over:'期限超過' };
 const S = { date:'開催日', claim:'管理No（教材にした事例）', theme:'テーマ', dept:'対象部門', teacher:'講師', target:'対象人数', att:'受講人数', attRate:'受講率', pass:'理解度テスト合格者数', passRate:'合格率', refl:'振り返り（自分の仕事で変えること）', vp:'副社長へ予定を共有', occ:'事例の発生日（自動）', gap:'発生から開催までの日数', inTime:'期限内に開催' };
 const KINDS = ['クレーム','苦情','意見・提案','不当要求の疑い'];
+const P = { no:'管理No', date:'発生日', cust:'顧客名', item:'商品・案件名', staff:'対応者', boss:'上司', loss:'損失の発生', amount:'予測損失金額（円）', fact:'クレーム内容（事実）', voice:'お客様の声', action:'対応内容', cause:'要因分析（当時）', rule:'ルール確認（当時の現状）', improve:'ルール改善提案（当時）', comment:'上司コメント', causeKind:'原因区分（自動推定・要確認）', status:'当時のステータス', src:'元の報告書', kept:'今も守られているか', memo:'振り返りメモ', rdate:'振り返り日' };
 
 let D = null, view = 'dash', listFilter = {}, charts = [];
 
@@ -143,6 +146,7 @@ function kindChip(k){ const map={'クレーム':'c-red','苦情':'c-amber','意�
 /* ===== 案件ごとの「方針どおりにできていない点」 ===== */
 const ALERTS = [
   {id:'safety', label:'安全案件（未完了）', desc:'対処（6）人命と安全確保を最優先', red:true, test:c=>v(c,K.safety)==='はい' && v(c,K.status)!=='完了'},
+  {id:'repeat', label:'過去と同じ過ち（再発）', desc:'関連する過去事例がある。当時の改善ルールを確認', red:true, test:c=>!blank(v(c,K.related))},
   {id:'unfair', label:'不当要求の疑い（未完了）', desc:'クレーマー方針：単独判断しない', red:true, test:c=>v(c,K.kind)==='不当要求の疑い' && v(c,K.status)!=='完了'},
   {id:'late', label:'第一報が30分を超えた', desc:'対処（2）お客様への第一報30分以内', red:true, test:c=>v(c,K.firstOk)==='×'},
   {id:'nofirst', label:'第一報の時刻が未記入', desc:'受付時刻・第一報時刻を記入', test:c=>v(c,K.status)!=='完了' && (blank(v(c,K.first)) || blank(v(c,K.recv)))},
@@ -172,7 +176,7 @@ function load(){
   });
 }
 function onData(d){
-  D = d;
+  D = d; D.past = D.past || []; D.claims = D.claims||[]; D.measures = D.measures||[]; D.studies = D.studies||[];
   document.getElementById('loadedAt').textContent = '台帳から同期 ' + d.loadedAt;
   document.getElementById('sheetLink').href = d.sheetUrl;
   render();
@@ -196,7 +200,10 @@ function render(){
   if (view==='measures') m.innerHTML = measures();
   if (view==='study') m.innerHTML = study();
   if (view==='library') m.innerHTML = library();
+  if (view==='review') m.innerHTML = review();
+  if (view==='guide') m.innerHTML = guide();
   if (view==='dash') drawCharts();
+  if (view==='review') drawReviewChart();
 }
 
 /* ===== ダッシュボード ===== */
@@ -228,6 +235,8 @@ function dash(){
     ${k('再発防止策の完了率', pct(mDone,Ms.length), '期限超過 '+over+'件', over>0, r3===1)}
     ${k('同一原因の再発', again+'件', '目標 0件（対策2）', again>0, Ms.length>0 && again===0)}
     ${k('勉強会の受講率', pct(att,tgt), '理解度テスト合格率 '+pct(pass,att), r4!=null && r4<1, r4===1)}
+    ${k('過去と同じ過ち（再発）', C.filter(c=>!blank(v(c,K.related))).length+'件', '過去事例 '+D.past.length+'件と照合', C.some(c=>!blank(v(c,K.related))), C.length>0 && !C.some(c=>!blank(v(c,K.related))))}
+    ${k('過去事例の振り返り', pct(D.past.filter(x=>!blank(v(x,P.kept)) && v(x,P.kept)!=='未確認').length, D.past.length), '守られていない '+D.past.filter(x=>v(x,P.kept)==='いいえ').length+'件', D.past.some(x=>v(x,P.kept)==='いいえ'))}
   </div>`;
 
   h += `<h2>今すぐ対応が必要なこと</h2><div class="grid alerts">`;
@@ -355,6 +364,7 @@ function openClaim(no){
       ${row('原因区分',esc(v(c,K.causeKind)))}${row('原因',esc(v(c,K.cause)))}
     </dl></div>
     <div class="sec"><h4>縦ラインのチェック</h4><dl>${row('上司',ck(v(c,K.cBoss)))}${row('経営幹部',ck(v(c,K.cExec)))}${row('副社長',ck(v(c,K.cVp)))}${row('備考',esc(v(c,K.note)))}</dl></div>
+    ${pastSection(c)}
     <div class="sec"><h4>再発防止策（${ms.length}件）</h4>${ms.length? ms.map(m=>`<div class="card" style="margin-bottom:6px"><b>${esc(v(m,M.no))}</b> ${esc(v(m,M.what))}<div class="small muted">反映先：${esc(v(m,M.where))}　責任者：${esc(v(m,M.owner))}　期限：${day(v(m,M.due))}　${esc(v(m,M.state))}${v(m,M.over)==='超過'?' <span class="chip c-red">期限超過</span>':''}</div></div>`).join(''):'<div class="muted small">まだ登録されていません。台帳の「再発防止策」タブに記入してください。</div>'}</div>
     <div class="sec"><h4>勉強会（${st.length}回）</h4>${st.length? st.map(s=>`<div class="card" style="margin-bottom:6px"><b>${day(v(s,S.date))}</b> ${esc(v(s,S.theme))}<div class="small muted">受講率 ${pctCell(v(s,S.attRate))}　合格率 ${pctCell(v(s,S.passRate))}</div></div>`).join(''):'<div class="muted small">この事例を使った勉強会はまだありません。</div>'}</div>
     </div>`;
@@ -409,6 +419,111 @@ function study(){
       <td>${isTrue(v(s,S.vp))?'<span class="chip c-green">済</span>':'<span class="chip c-gray">未</span>'}</td><td class="small">${esc(v(s,S.refl))}</td></tr>`;
   });
   return h + `</tbody></table>`;
+}
+
+/* ===== 過去事例との照合 ===== */
+const norm = s => String(s||'').replace(/[\s　、。・「」（）()【】,.:：\/\-ー〜~!！?？0-9０-９]/g,'');
+function grams(s){ const t = norm(s); const g = new Set(); for (let i=0;i<t.length-1;i++) g.add(t.slice(i,i+2)); return g; }
+let _pg = null;
+function pastGrams(){ if (!_pg || _pg.n!==D.past.length){ _pg = {n:D.past.length, g:D.past.map(x=>grams(v(x,P.fact)+' '+v(x,P.cause)+' '+v(x,P.item)))}; } return _pg.g; }
+function similarPast(text, n){
+  const a = grams(text); if (a.size<4) return [];
+  const pg = pastGrams();
+  return D.past.map((x,i)=>{ const b=pg[i]; let s=0; a.forEach(t=>{ if(b.has(t)) s++; }); return {x, score: s/Math.sqrt(a.size*Math.max(b.size,1))}; })
+    .filter(o=>o.score>0.12).sort((p,q)=>q.score-p.score).slice(0,n).map(o=>o.x);
+}
+function keptChip(k){ return k==='はい'?'<span class="chip c-green">今も守られている</span>':(k==='いいえ'?'<span class="chip c-red">守られていない</span>':'<span class="chip c-gray">振り返り未実施</span>'); }
+function pastCard(x, compact){
+  const row = rowLink(D.gids.past||0, x._row);
+  return `<div class="card case"><h5>${esc(v(x,P.no))} ${keptChip(v(x,P.kept))} <span class="chip c-blue">${esc(v(x,P.causeKind))}</span></h5>
+    <div class="small muted">${day(v(x,P.date))}　${esc(v(x,P.cust))}　${esc(v(x,P.item))}　対応者：${esc(v(x,P.staff))}</div>
+    <div class="lab">何が起きたか</div><p>${esc(compact?String(v(x,P.fact)).slice(0,120):v(x,P.fact))}</p>
+    ${blank(v(x,P.cause))?'':`<div class="lab">当時の要因</div><p>${esc(compact?String(v(x,P.cause)).slice(0,140):v(x,P.cause))}</p>`}
+    ${blank(v(x,P.improve))?'':`<div class="lab">当時決めた改善ルール</div><p>${esc(v(x,P.improve))}</p>`}
+    ${blank(v(x,P.memo))?'':`<div class="lab">振り返りメモ（${day(v(x,P.rdate))}）</div><p>${esc(v(x,P.memo))}</p>`}
+    <div class="small" style="margin-top:8px">${blank(v(x,P.src))?'':`<a target="_blank" href="${esc(v(x,P.src))}">元の報告書</a>　`}<a target="_blank" href="${row}">台帳で振り返りを記入</a></div></div>`;
+}
+function pastSection(c){
+  const rel = String(v(c,K.related)).split(/[,、\s]+/).filter(Boolean);
+  const relX = D.past.filter(x=>rel.includes(String(v(x,P.no))));
+  const sim = similarPast(v(c,K.fact)+' '+v(c,K.cause)+' '+v(c,K.item), 4).filter(x=>!rel.includes(String(v(x,P.no))));
+  if (!relX.length && !sim.length) return '';
+  return `<div class="sec"><h4>過去の過ちとの照合</h4>
+    ${relX.length?`<div class="small" style="margin-bottom:6px"><span class="chip c-red">再発</span> 台帳で「関連する過去事例」に記入された事例です。当時の改善ルールが守られていたかを確認してください。</div><div class="grid">${relX.map(x=>pastCard(x,false)).join('')}</div>`:''}
+    ${sim.length?`<div class="small muted" style="margin:10px 0 6px">内容が似ている過去事例（自動で探しています。関係があれば台帳の「関連する過去事例」に管理Noを記入）</div><div class="grid">${sim.map(x=>pastCard(x,true)).join('')}</div>`:''}</div>`;
+}
+
+/* ===== 振り返り（過去の過ち） ===== */
+function review(){
+  const f = listFilter, Pst = D.past;
+  const reviewed = Pst.filter(x=>!blank(v(x,P.kept)) && v(x,P.kept)!=='未確認').length;
+  const ng = Pst.filter(x=>v(x,P.kept)==='いいえ').length;
+  const rep = D.claims.filter(c=>!blank(v(c,K.related))).length;
+  let h = `<div class="lead">旧クレーム報告書（${Pst.length}件）を、二度と同じ過ちをしないための教材として使います。①作業・商談の前に、同じ場面の過去事例を検索して確認する ②当時決めた改善ルールが今も守られているかを振り返り、台帳の「過去事例」タブに記入する ③新しいクレームが過去と同じ原因なら「関連する過去事例」に管理Noを記入する（再発として集計されます）。</div>`;
+  h += `<div class="grid kpis">
+    <div class="card kpi"><div class="l">過去事例</div><div class="v">${Pst.length}件</div><div class="t">${Pst.length?day(v(Pst[Pst.length-1],P.date)).slice(0,4)+'年〜':''}</div></div>
+    <div class="card kpi ${reviewed<Pst.length?'':'good'}"><div class="l">振り返り済み</div><div class="v">${pct(reviewed,Pst.length)}</div><div class="t">${reviewed}／${Pst.length}件</div></div>
+    <div class="card kpi ${ng?'bad':''}"><div class="l">改善ルールが守られていない</div><div class="v">${ng}件</div><div class="t">ルールの見直しが必要</div></div>
+    <div class="card kpi ${rep?'bad':''}"><div class="l">今期の再発</div><div class="v">${rep}件</div><div class="t">過去と同じ原因のクレーム</div></div></div>`;
+  h += `<h2>繰り返している原因（年別）</h2><div class="card"><div class="small muted">原因区分は過去事例については自動推定です。違っていれば台帳で直してください。</div><div class="chartbox" style="height:300px"><canvas id="ch5"></canvas></div></div>`;
+  const kinds = [...new Set(Pst.map(x=>v(x,P.causeKind)).filter(Boolean))];
+  const years = [...new Set(Pst.map(x=>String(v(x,P.date)).slice(0,4)).filter(Boolean))].sort();
+  h += `<h2>事前チェック：同じ場面の過去事例を探す</h2>
+  <div class="filters"><input type="search" placeholder="例：除草、保険、補填、日程、遠隔監視" value="${esc(f.rq||'')}" oninput="listFilter.rq=this.value;clearTimeout(window._t);window._t=setTimeout(render,300)">
+  <select onchange="listFilter.rc=this.value;render()"><option value="">原因区分：すべて</option>${kinds.map(x=>`<option ${x===f.rc?'selected':''}>${esc(x)}</option>`).join('')}</select>
+  <select onchange="listFilter.ry=this.value;render()"><option value="">年：すべて</option>${years.map(x=>`<option ${x===f.ry?'selected':''}>${x}</option>`).join('')}</select>
+  <select onchange="listFilter.rk=this.value;render()"><option value="">振り返り：すべて</option>${['未実施','はい','いいえ'].map(x=>`<option ${x===f.rk?'selected':''}>${x}</option>`).join('')}</select>`;
+  let xs = Pst.slice();
+  if (f.rc) xs = xs.filter(x=>v(x,P.causeKind)===f.rc);
+  if (f.ry) xs = xs.filter(x=>String(v(x,P.date)).startsWith(f.ry));
+  if (f.rk==='未実施') xs = xs.filter(x=>blank(v(x,P.kept))||v(x,P.kept)==='未確認'); else if (f.rk) xs = xs.filter(x=>v(x,P.kept)===f.rk);
+  if (f.rq){ const q=f.rq.toLowerCase(); xs = xs.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)); }
+  xs.sort((a,b)=>String(v(b,P.date)).localeCompare(String(v(a,P.date))));
+  const lim = f.rlim || 30;
+  h += `<span class="muted small">${xs.length}件</span></div>`;
+  if (!xs.length) return h + `<div class="empty">該当する過去事例はありません。</div>`;
+  h += `<div class="grid cases">${xs.slice(0,lim).map(x=>pastCard(x,true)).join('')}</div>`;
+  if (xs.length>lim) h += `<div style="text-align:center;margin:16px"><button class="card" style="cursor:pointer" onclick="listFilter.rlim=${lim+30};render()">さらに表示（残り${xs.length-lim}件）</button></div>`;
+  return h;
+}
+function drawReviewChart(){
+  if (!window.Chart || !document.getElementById('ch5')) return;
+  const Pst = D.past;
+  const years = [...new Set(Pst.map(x=>String(v(x,P.date)).slice(0,4)).filter(Boolean))].sort();
+  const cur = D.claims.length ? '第19期' : null;
+  const labels = cur ? years.concat([cur]) : years;
+  const kinds = [...new Set(Pst.map(x=>v(x,P.causeKind)).concat(D.claims.map(c=>v(c,K.causeKind))).filter(Boolean))];
+  const pal = ['#1f3c6e','#c62828','#e08a00','#2e8b57','#6a1b9a','#5b7bb0','#8d6e63','#9e9e9e'];
+  const ds = kinds.map((k,i)=>({label:k, backgroundColor:pal[i%pal.length], data:labels.map(y=> y==='第19期' ? D.claims.filter(c=>v(c,K.causeKind)===k).length : Pst.filter(x=>String(v(x,P.date)).startsWith(y) && v(x,P.causeKind)===k).length)}));
+  charts.push(new Chart(document.getElementById('ch5'), {type:'bar', data:{labels, datasets:ds}, options:{maintainAspectRatio:false, scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,ticks:{precision:0}}}, plugins:{legend:{position:'bottom'}}}}));
+}
+
+/* ===== 使い方 ===== */
+function guide(){
+  const step = (n,t,b) => `<div class="card" style="display:flex;gap:14px;align-items:flex-start"><div style="min-width:34px;height:34px;border-radius:50%;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700">${n}</div><div><div style="font-weight:700;margin-bottom:4px">${t}</div><div class="small" style="line-height:1.8">${b}</div></div></div>`;
+  return `<div class="lead">クレームゼロ・ボードは、第19期経営計画書「クレームに関する方針」「クレーマーに関する方針」を確実に実行し、同じクレームを二度と起こさないためのアプリです。入力はスプレッドシート「クレーム台帳（第19期）」で行い、このアプリは見る・気づく・振り返るために使います。</div>
+  <h2>1件のクレームの流れ</h2><div class="grid">
+  ${step(1,'起きたら、事実だけをすぐ上司へ報告する','Chatworkか電話で上司へ報告し、その日のうちに「台帳を開いて入力」から台帳に1行追加します。管理Noは「C-連番」（例：C-0001）。お客様への第一報は30分以内、対応は必ず2人以上で行い、同行者の名前を記入します。')}
+  ${step(2,'上司が区分と深刻度を確定する','区分（クレーム／苦情／意見・提案／不当要求の疑い）と深刻度を上司が決めます。事故・火災・感電・発電停止は「安全案件」を「はい」に。不当要求の疑いは一人で判断せず、上司・法務経理部門・社長へ報告します。')}
+  ${step(3,'損失がある案件は当日中に報告書を社長へ','費用発生・訴訟につながる案件は、当日中にクレーム報告書を社長へ提出し、台帳に提出日・損失金額を記入します。社長決裁の結果も台帳に残します。')}
+  ${step(4,'「もうよい」と言われたら解決の確認をする','お客様に「もうよい」と言われた日を記入し、安全性・設備の正常稼働・是正措置の完了の3つを確認してチェックします。')}
+  ${step(5,'原因を仕組みから検証し、再発防止策を決める','原因は人ではなく仕組み・業務プロセスから考え、「原因区分」と「原因」を記入します。過去と同じ原因なら「関連する過去事例」に管理No（例：P-141）を記入します。対策は「再発防止策」タブに1件1行で、反映先・責任者・期限を決めて記入します。')}
+  ${step(6,'事例を教材に勉強会を開く','発生から7日以内に勉強会を開き、「勉強会」タブに受講人数・合格者数・振り返りを記入します。予定は副社長へ共有します。')}
+  ${step(7,'30日後・90日後に再発していないか確認する','再発防止策の完了日から30日後・90日後に、同じ原因で起きていないかを確認し「同一原因の再発」に記入します。')}
+  </div>
+  <h2>画面の見方</h2><div class="grid kpis">
+  <div class="card"><b>ダッシュボード</b><p class="small">方針の目標に対する実績と、「今すぐ対応が必要なこと」。件数をクリックすると該当の案件が出ます。</p></div>
+  <div class="card"><b>案件一覧</b><p class="small">絞り込みと検索。行をクリックすると詳細（進み具合・方針どおりにできていない点・似ている過去事例）が出ます。</p></div>
+  <div class="card"><b>再発防止策</b><p class="small">期限超過と効果確認の予定。対策ごとに実行まで追いかけます。</p></div>
+  <div class="card"><b>勉強会</b><p class="small">まだ教材にしていない事例と、開催記録・受講率。</p></div>
+  <div class="card"><b>事例ライブラリ</b><p class="small">今期の事例を原因・対策とあわせて検索します。</p></div>
+  <div class="card"><b>振り返り（過去の過ち）</b><p class="small">旧クレーム報告書の過去事例を検索し、当時の改善ルールが今も守られているかを振り返ります。作業・商談の前の事前チェックに使います。</p></div></div>
+  <h2>知っておくこと</h2><div class="card small" style="line-height:1.9">
+  ・台帳の変更は数分以内にアプリへ反映されます。すぐ反映したいときは台帳のメニュー「クレームゼロ・ボード」→「今すぐアプリに反映」。<br>
+  ・アプリから台帳には書き込みません。直すときは台帳を直してください。<br>
+  ・発生の責任は一切追及しません（責任は社長）。当事者名は、経緯を誰に聞けばよいか分かるように表示しています。<br>
+  ・深刻なクレームや感情的な問題は、生成AIで完結させず上司のチェックを受けます（お客様への正しい姿勢 11）。<br>
+  ・管理No「SAMPLE-01」は使い方を確認するためのサンプルです。不要になったら台帳から行ごと削除してください。</div>`;
 }
 
 /* ===== 事例ライブラリ ===== */
