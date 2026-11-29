@@ -399,7 +399,8 @@ const AI_SYSTEM = `あなたは株式会社アースコム（太陽光発電所�
 ・当事者個人を評価・非難しない。原因は手順・ルール・確認の仕組み・情報共有・教育の欠けとして書く
 ・再発防止策は、誰が見ても実行したか確認できる具体的な行動にする
 ・お客様への謝罪文や回答文そのものは書かない（判断と伝達は人が行う）
-・出力は指定のJSONだけ。前後に説明文を付けない`;
+・出力は指定のJSONだけ。前後に説明文を付けない
+・JSONの文字列の中では半角の " を使わない。引用や強調は「」を使う。改行は入れない`;
 function aiPrompt(c){
   const cand = similarPast(v(c,K.fact)+' '+v(c,K.cause)+' '+v(c,K.item)+' '+v(c,K.voice), 12);
   const rel = String(v(c,K.related)).split(/[,、\s]+/).filter(Boolean);
@@ -435,7 +436,40 @@ ${pastTxt}
  "boss_checks": ["上司が現場で確認すべきこと"]
 }`;
 }
-function parseAI(t){ const a=t.indexOf('{'), b=t.lastIndexOf('}'); if(a<0||b<a) throw new Error('AIの結果を読み取れませんでした'); return JSON.parse(t.slice(a,b+1)); }
+function repairJSON(s){
+  let o='', inS=false;
+  const lastSig = () => { for (let k=o.length-1;k>=0;k--){ const c=o[k]; if(!/\s/.test(c)) return c; } return ''; };
+  for (let i=0;i<s.length;i++){
+    const ch=s[i];
+    if (inS){
+      if (ch==='\\'){ o+=ch+(s[i+1]||''); i++; continue; }
+      if (ch==='\n'){ o+='\\n'; continue; }
+      if (ch==='\r'||ch==='\t'){ o+=' '; continue; }
+      if (ch==='"'){
+        let j=i+1, nl=false; while(j<s.length && /\s/.test(s[j])){ if(s[j]==='\n') nl=true; j++; }
+        const n=s[j];
+        if (j>=s.length || ',:}]'.includes(n) || (nl && '"{['.includes(n))){ inS=false; o+=ch; }
+        else o+='\\"';
+        continue;
+      }
+      o+=ch; continue;
+    }
+    if (ch==='"' || ch==='{' || ch==='['){
+      const p=lastSig();
+      if (p && '"}]'.includes(p) || /[0-9el]/.test(p)) o+=',';
+      if (ch==='"') inS=true;
+    }
+    o+=ch;
+  }
+  return o.replace(/,\s*([}\]])/g,'$1');
+}
+function parseAI(t){
+  t = String(t||'').replace(/```(?:json)?/gi,'');
+  const a=t.indexOf('{'), b=t.lastIndexOf('}'); if(a<0||b<a) throw new Error('AIの結果を読み取れませんでした');
+  const body=t.slice(a,b+1);
+  try { return JSON.parse(body); } catch(e) {}
+  return JSON.parse(repairJSON(body));
+}
 function aiList(title, arr, fmt){ arr = (arr||[]).filter(Boolean); if(!arr.length) return ''; return `<h5>${title}</h5><ul>${arr.map(x=>`<li>${fmt?fmt(x):esc(x)}</li>`).join('')}</ul>`; }
 function renderAI(c, row){
   const box = document.getElementById('aiSec'); if(!box) return;
@@ -478,10 +512,18 @@ function loadAI(c){
 function runAI(no){
   const c = D.claims.find(x=>String(v(x,K.no))===String(no)); if(!c || !canAI()) return;
   const b = document.getElementById('aiRun'); if (b){ b.disabled = true; b.textContent = 'AIが分析しています…'; }
-  EC.supabase.functions.invoke('ai', { body: { system: AI_SYSTEM, prompt: aiPrompt(c), max_tokens: 4000 } })
+  EC.supabase.functions.invoke('ai', { body: { system: AI_SYSTEM, prompt: aiPrompt(c), max_tokens: 6000 } })
     .then(r=>{
       if (r.error) throw r.error;
-      const result = parseAI((r.data && r.data.text) || '');
+      const raw = (r.data && r.data.text) || '';
+      try { return parseAI(raw); }
+      catch(e){
+        if (b) b.textContent = 'AIの結果を整えています…';
+        return EC.supabase.functions.invoke('ai', { body: { system:'渡された文章を、内容を変えずに正しいJSONに直してください。出力はJSONだけ。文字列の中の半角"は「」に置き換える。', prompt: raw, max_tokens: 6000 } })
+          .then(r2=>{ if (r2.error) throw r2.error; return parseAI((r2.data && r2.data.text) || ''); });
+      }
+    })
+    .then(result=>{
       return EC.supabase.from('claim_ai').insert({ claim_no: String(no), kind:'case', result, input_digest: digest(c), created_by: EC.me.full_name || EC.me.email }).select().single();
     })
     .then(r=>{ if (r.error) throw r.error; renderAI(c, r.data); })
