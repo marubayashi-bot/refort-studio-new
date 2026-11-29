@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="favicon-32.png">
+<title>クレームゼロ・ボード</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./ec-auth.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{
+  --navy:#14284b; --navy2:#1f3c6e; --ink:#1d2433; --sub:#5b6478; --line:#e2e6ee; --bg:#f4f6fa; --card:#fff;
+  --red:#c62828; --redbg:#fdecea; --amber:#b26a00; --amberbg:#fff4e0; --green:#1b7f4b; --greenbg:#e6f4ec; --blue:#1d5fbf; --bluebg:#e8f0fc;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",Meiryo,sans-serif;color:var(--ink);background:var(--bg);font-size:14px}
+header{background:var(--navy);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.04em}
+header .tag{font-size:12px;opacity:.8}
+header .sp{flex:1}
+header button,header a.btn{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:6px;padding:6px 12px;font-size:13px;cursor:pointer;text-decoration:none}
+nav{background:#fff;border-bottom:1px solid var(--line);display:flex;gap:4px;padding:0 16px;overflow-x:auto;position:sticky;top:0;z-index:5}
+nav button{border:none;background:none;padding:12px 14px;font-size:14px;color:var(--sub);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+nav button.on{color:var(--navy);border-bottom-color:var(--navy);font-weight:700}
+main{padding:20px 24px 60px;max-width:1400px;margin:0 auto}
+.lead{background:#fff;border:1px solid var(--line);border-left:4px solid var(--navy2);border-radius:8px;padding:12px 16px;margin-bottom:16px;color:var(--sub);font-size:13px}
+.grid{display:grid;gap:12px}
+.kpis{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kpi .l{font-size:12px;color:var(--sub);min-height:32px}
+.kpi .v{font-size:26px;font-weight:700;margin-top:4px}
+.kpi .t{font-size:12px;color:var(--sub);margin-top:2px}
+.kpi.bad{border-color:#f3b8b3;background:var(--redbg)} .kpi.bad .v{color:var(--red)}
+.kpi.good .v{color:var(--green)}
+h2{font-size:16px;margin:24px 0 10px;color:var(--navy)}
+.alerts{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.alert{cursor:pointer;display:flex;justify-content:space-between;align-items:center;border-left:4px solid var(--amber)}
+.alert.red{border-left-color:var(--red)} .alert.zero{border-left-color:var(--green);opacity:.65;cursor:default}
+.alert .n{font-size:22px;font-weight:700}
+.alert .d{font-size:11px;color:var(--sub);margin-top:2px}
+.charts{grid-template-columns:2fr 1fr}
+.charts2{grid-template-columns:1fr 1fr}
+@media(max-width:900px){.charts,.charts2{grid-template-columns:1fr}}
+.chartbox{position:relative;height:280px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.filters select,.filters input{padding:7px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;background:#fff}
+.filters input[type=search]{min-width:220px}
+.chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap;margin:1px 2px 1px 0}
+.c-red{background:var(--redbg);color:var(--red)} .c-amber{background:var(--amberbg);color:var(--amber)} .c-green{background:var(--greenbg);color:var(--green)} .c-blue{background:var(--bluebg);color:var(--blue)} .c-gray{background:#eef0f4;color:var(--sub)}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-size:13px}
+th{background:#f0f3f8;color:var(--sub);font-weight:600;font-size:12px;white-space:nowrap}
+td:first-child{white-space:nowrap}
+tr.click{cursor:pointer} tr.click:hover td{background:#f7f9fd}
+.muted{color:var(--sub)} .small{font-size:12px}
+.empty{padding:30px;text-align:center;color:var(--sub);background:#fff;border:1px dashed var(--line);border-radius:10px}
+#drawer{position:fixed;top:0;right:0;width:min(720px,100%);height:100%;background:#fff;box-shadow:-8px 0 24px rgba(0,0,0,.15);transform:translateX(105%);transition:transform .2s;z-index:20;overflow-y:auto}
+#drawer.open{transform:none}
+#shade{position:fixed;inset:0;background:rgba(10,20,40,.35);display:none;z-index:15}
+#shade.open{display:block}
+.dh{background:var(--navy);color:#fff;padding:16px 20px;position:sticky;top:0}
+.dh h3{margin:0 0 4px;font-size:17px}
+.dh .x{position:absolute;right:16px;top:14px;background:none;border:none;color:#fff;font-size:22px;cursor:pointer}
+.db{padding:16px 20px}
+.sec{margin-bottom:18px}
+.sec h4{margin:0 0 8px;font-size:13px;color:var(--navy);border-bottom:2px solid var(--line);padding-bottom:4px}
+dl{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;margin:0}
+dt{color:var(--sub);font-size:12px} dd{margin:0;white-space:pre-wrap}
+.steps{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 2px}
+.step{flex:1;min-width:84px;text-align:center;font-size:11px;padding:6px 4px;border-radius:6px;background:#eef0f4;color:var(--sub)}
+.step.done{background:var(--greenbg);color:var(--green);font-weight:700}
+.step.ng{background:var(--redbg);color:var(--red);font-weight:700}
+.cases{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.case h5{margin:0 0 6px;font-size:14px}
+.case p{margin:6px 0;font-size:13px;white-space:pre-wrap}
+.case .lab{font-size:11px;color:var(--sub);font-weight:700;margin-top:8px}
+#loading{padding:60px;text-align:center;color:var(--sub)}
+.err{background:var(--redbg);color:var(--red);padding:16px;border-radius:8px}
+a{color:var(--blue)}
+header .ec-badge{color:#fff} header .ec-badge .role{background:rgba(255,255,255,.18);color:#fff} header .ec-badge .out{color:#cfd8e6}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>クレームゼロ・ボード</h1>
+    <div class="tag">第19期 クレームに関する方針の実行と再発防止</div>
+  </div>
+  <div class="sp"></div>
+  <span class="tag" id="loadedAt"></span>
+  <span id="userBadge"></span>
+  <button onclick="load()">最新に更新</button>
+  <a class="btn" id="sheetLink" target="_blank" rel="noopener">台帳を開いて入力</a>
+</header>
+<nav id="nav">
+  <button data-v="dash" class="on">ダッシュボード</button>
+  <button data-v="list">案件一覧</button>
+  <button data-v="measures">再発防止策</button>
+  <button data-v="study">勉強会</button>
+  <button data-v="library">事例ライブラリ</button>
+</nav>
+<main id="main"><div id="loading">台帳を読み込んでいます…</div></main>
+<div id="shade" onclick="closeDrawer()"></div>
+<aside id="drawer"></aside>
+
+<script>
+/* ===== 列名（スプレッドシートの見出しと同じ） ===== */
+const K = {
+  no:'管理No', date:'発生日', occ:'発生時刻', recv:'受付時刻', first:'お客様への第一報時刻', firstMin:'第一報までの時間（分）', firstOk:'第一報30分以内',
+  kind:'区分', safety:'安全案件（事故・火災・感電・発電停止等）', sev:'深刻度', biz:'事業', dept:'部門', cust:'顧客名', item:'商品・案件名', hub:'HubSpot URL',
+  party:'当事者', firstStaff:'第一次対応者', partner:'同行者', boss:'上司', fact:'クレーム内容（事実）', voice:'お客様の声', action:'対応内容',
+  loss:'損失の発生', lossEst:'予測損失金額（円）', lossFix:'確定損失金額（円）', pres:'社長決裁', reportDate:'クレーム報告書の提出日', sameDay:'当日提出',
+  causeKind:'原因区分', cause:'原因（仕組み・業務プロセスから）', status:'ステータス', okDate:'「もうよい」と言われた日',
+  chkSafe:'安全性の確認', chkRun:'設備の正常稼働の確認', chkFix:'是正措置の完了', days:'解決までの日数',
+  cBoss:'上司チェック', cExec:'経営幹部チェック', cVp:'副社長チェック', note:'備考'
+};
+const M = { no:'対策No', claim:'管理No（クレーム台帳）', cause:'原因（台帳から自動）', what:'対策の内容', where:'反映先', owner:'責任者', due:'期限', state:'実施状況', done:'完了日', c1:'効果確認日（1回目）', c2:'効果確認日（2回目）', again:'同一原因の再発', over:'期限超過' };
+const S = { date:'開催日', claim:'管理No（教材にした事例）', theme:'テーマ', dept:'対象部門', teacher:'講師', target:'対象人数', att:'受講人数', attRate:'受講率', pass:'理解度テスト合格者数', passRate:'合格率', refl:'振り返り（自分の仕事で変えること）', vp:'副社長へ予定を共有', occ:'事例の発生日（自動）', gap:'発生から開催までの日数', inTime:'期限内に開催' };
+const KINDS = ['クレーム','苦情','意見・提案','不当要求の疑い'];
+
+let D = null, view = 'dash', listFilter = {}, charts = [];
+
+/* ===== 共通 ===== */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const v = (o,k) => (o && o[k] != null) ? o[k] : '';
+const blank = x => x === '' || x == null || (typeof x === 'string' && x.trim() === '');
+const isTrue = x => x === true || x === 'TRUE';
+const day = s => { if (blank(s)) return ''; const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[1]}/${m[2]}/${m[3]}` : String(s); };
+const hm = s => { if (blank(s)) return ''; const m = String(s).match(/T(\d{2}:\d{2})/); return m ? m[1] : String(s); };
+const toDate = s => { const m = String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2]-1, +m[3]) : null; };
+const yen = n => (blank(n) || isNaN(n)) ? '' : Number(n).toLocaleString('ja-JP') + '円';
+const pct = (a,b) => b ? Math.round(a/b*1000)/10 + '%' : '—';
+const today = () => { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); };
+const daysSince = s => { const d = toDate(s); return d ? Math.floor((today()-d)/864e5) : null; };
+const rowLink = (gid,row) => `${D.sheetUrl}#gid=${gid}&range=A${row}`;
+
+function statusChip(s){
+  const map = {'受付':'c-amber','対応中':'c-amber','解決確認待ち':'c-blue','解決':'c-blue','再発防止策の実施中':'c-blue','完了':'c-green'};
+  return s ? `<span class="chip ${map[s]||'c-gray'}">${esc(s)}</span>` : '<span class="chip c-gray">未入力</span>';
+}
+function kindChip(k){ const map={'クレーム':'c-red','苦情':'c-amber','意見・提案':'c-green','不当要求の疑い':'c-red'}; return k ? `<span class="chip ${map[k]||'c-gray'}">${esc(k)}</span>` : ''; }
+
+/* ===== 案件ごとの「方針どおりにできていない点」 ===== */
+const ALERTS = [
+  {id:'safety', label:'安全案件（未完了）', desc:'対処（6）人命と安全確保を最優先', red:true, test:c=>v(c,K.safety)==='はい' && v(c,K.status)!=='完了'},
+  {id:'unfair', label:'不当要求の疑い（未完了）', desc:'クレーマー方針：単独判断しない', red:true, test:c=>v(c,K.kind)==='不当要求の疑い' && v(c,K.status)!=='完了'},
+  {id:'late', label:'第一報が30分を超えた', desc:'対処（2）お客様への第一報30分以内', red:true, test:c=>v(c,K.firstOk)==='×'},
+  {id:'nofirst', label:'第一報の時刻が未記入', desc:'受付時刻・第一報時刻を記入', test:c=>v(c,K.status)!=='完了' && (blank(v(c,K.first)) || blank(v(c,K.recv)))},
+  {id:'solo', label:'同行者の記入なし', desc:'基本（3）一人で対応しない', test:c=>blank(v(c,K.partner))},
+  {id:'noreport', label:'報告書が未提出', desc:'対処（5）損失ありは当日中に社長へ', red:true, test:c=>v(c,K.loss)==='有' && blank(v(c,K.reportDate))},
+  {id:'lateReport', label:'報告書の提出が翌日以降', desc:'対処（5）当日中に提出', test:c=>v(c,K.sameDay)==='×'},
+  {id:'pres', label:'社長決裁待ち', desc:'解決（2）損失は社長が決裁', test:c=>v(c,K.loss)==='有' && (blank(v(c,K.pres)) || v(c,K.pres)==='未')},
+  {id:'line', label:'縦ラインのチェック未了', desc:'上司・経営幹部・副社長', test:c=>!(isTrue(v(c,K.cBoss)) && isTrue(v(c,K.cExec)) && isTrue(v(c,K.cVp)))},
+  {id:'confirm', label:'解決の確認が未了', desc:'解決（1）安全性・正常稼働・是正完了', test:c=>!blank(v(c,K.okDate)) && !(isTrue(v(c,K.chkSafe)) && isTrue(v(c,K.chkRun)) && isTrue(v(c,K.chkFix)))},
+  {id:'nocause', label:'原因が未記入', desc:'対策（2）仕組み・業務プロセスから検証', test:c=>!blank(v(c,K.okDate)) && (blank(v(c,K.cause)) || blank(v(c,K.causeKind)))},
+  {id:'nomeasure', label:'再発防止策が未登録', desc:'対策（2）改善策を決定・実行', test:c=>!blank(v(c,K.okDate)) && !D.measures.some(m=>v(m,M.claim)===v(c,K.no))},
+  {id:'nostudy', label:'勉強会が未実施', desc:'発生から設定日数を過ぎても未実施', test:c=>{ const n=daysSince(v(c,K.date)); return v(c,K.kind)!=='意見・提案' && n!=null && n>D.settings.studyDays && !D.studies.some(s=>v(s,S.claim)===v(c,K.no)); }}
+];
+function alertsOf(c){ return ALERTS.filter(a=>a.test(c)); }
+
+/* ===== 読み込み ===== */
+function load(){
+  if (window.SAMPLE) { onData(window.SAMPLE); return; }
+  document.getElementById('main').innerHTML = '<div id="loading">台帳を読み込んでいます…</div>';
+  EC.supabase.from('claim_board').select('data,synced_at').eq('id',1).maybeSingle().then(r=>{
+    if (r.error) { document.getElementById('main').innerHTML = `<div class="err">読み込めませんでした：${esc(r.error.message)}</div>`; return; }
+    if (!r.data) { document.getElementById('main').innerHTML = `<div class="empty">まだ台帳から同期されていません。台帳のメニュー「クレームゼロ・ボード」→「今すぐアプリに反映」を実行してください。</div>`; return; }
+    const d = r.data.data;
+    const t = new Date(r.data.synced_at);
+    d.loadedAt = `${t.getFullYear()}/${String(t.getMonth()+1).padStart(2,'0')}/${String(t.getDate()).padStart(2,'0')} ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
+    onData(d);
+  });
+}
+function onData(d){
+  D = d;
+  document.getElementById('loadedAt').textContent = '台帳から同期 ' + d.loadedAt;
+  document.getElementById('sheetLink').href = d.sheetUrl;
+  render();
+}
+document.getElementById('nav').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  view = b.dataset.v; [...document.querySelectorAll('nav button')].forEach(x=>x.classList.toggle('on', x===b));
+  render();
+});
+function go(v, filter){
+  view = v; listFilter = filter || {};
+  [...document.querySelectorAll('nav button')].forEach(x=>x.classList.toggle('on', x.dataset.v===v));
+  render(); window.scrollTo(0,0);
+}
+function render(){
+  charts.forEach(c=>c.destroy()); charts = [];
+  const m = document.getElementById('main');
+  if (!D) return;
+  if (view==='dash') m.innerHTML = dash();
+  if (view==='list') m.innerHTML = list();
+  if (view==='measures') m.innerHTML = measures();
+  if (view==='study') m.innerHTML = study();
+  if (view==='library') m.innerHTML = library();
+  if (view==='dash') drawCharts();
+}
+
+/* ===== ダッシュボード ===== */
+function dash(){
+  const C = D.claims, Ms = D.measures, St = D.studies;
+  const open = C.filter(c=>v(c,K.status)!=='完了').length;
+  const timed = C.filter(c=>!blank(v(c,K.firstMin)) && !isNaN(v(c,K.firstMin)));
+  const timedOk = timed.filter(c=>v(c,K.firstOk)==='○').length;
+  const lossCases = C.filter(c=>v(c,K.loss)==='有');
+  const sameOk = lossCases.filter(c=>v(c,K.sameDay)==='○').length;
+  const solo = C.filter(c=>blank(v(c,K.partner))).length;
+  const lossSum = C.reduce((a,c)=>a+(Number(v(c,K.lossFix))||0),0);
+  const mDone = Ms.filter(m=>v(m,M.state)==='完了').length;
+  const over = Ms.filter(m=>v(m,M.over)==='超過').length;
+  const again = Ms.filter(m=>v(m,M.again)==='あり').length;
+  const tgt = St.reduce((a,s)=>a+(Number(v(s,S.target))||0),0), att = St.reduce((a,s)=>a+(Number(v(s,S.att))||0),0), pass = St.reduce((a,s)=>a+(Number(v(s,S.pass))||0),0);
+
+  const k = (label, val, target, bad, good) => `<div class="card kpi ${bad?'bad':(good?'good':'')}"><div class="l">${label}</div><div class="v">${val}</div><div class="t">${target||'&nbsp;'}</div></div>`;
+  const rate = (a,b)=> b ? a/b : null;
+  const r1 = rate(timedOk, timed.length), r2 = rate(sameOk, lossCases.length), r3 = rate(mDone, Ms.length), r4 = rate(att,tgt);
+
+  let h = `<div class="lead">数字はすべて台帳から計算しています。入力は「台帳を開いて入力」から行います。台帳の変更は数分以内に自動で反映されます（すぐ反映したいときは台帳のメニュー「クレームゼロ・ボード」→「今すぐアプリに反映」）。</div>`;
+  h += `<div class="grid kpis">
+    ${k('クレーム件数（第19期）', C.length+'件', '未完了 '+open+'件')}
+    ${k('お客様への第一報 30分以内率', pct(timedOk,timed.length), '目標 100%（対処2）', r1!=null && r1<1, r1===1)}
+    ${k('単独対応の件数', solo+'件', '目標 0件（基本3）', solo>0, C.length>0 && solo===0)}
+    ${k('報告書の当日提出率（損失あり）', pct(sameOk,lossCases.length), '目標 100%（対処5）', r2!=null && r2<1, r2===1)}
+    ${k('確定損失の合計', lossSum.toLocaleString('ja-JP')+'円', '社長決裁待ち '+lossCases.filter(c=>blank(v(c,K.pres))||v(c,K.pres)==='未').length+'件')}
+    ${k('再発防止策の完了率', pct(mDone,Ms.length), '期限超過 '+over+'件', over>0, r3===1)}
+    ${k('同一原因の再発', again+'件', '目標 0件（対策2）', again>0, Ms.length>0 && again===0)}
+    ${k('勉強会の受講率', pct(att,tgt), '理解度テスト合格率 '+pct(pass,att), r4!=null && r4<1, r4===1)}
+  </div>`;
+
+  h += `<h2>今すぐ対応が必要なこと</h2><div class="grid alerts">`;
+  ALERTS.forEach(a=>{
+    const n = C.filter(a.test).length;
+    h += `<div class="card alert ${n? (a.red?'red':''):'zero'}" ${n?`onclick="go('list',{alert:'${a.id}'})"`:''}>
+      <div><div>${a.label}</div><div class="d">${a.desc}</div></div><div class="n">${n}</div></div>`;
+  });
+  h += `</div>`;
+
+  h += `<h2>傾向</h2><div class="grid charts">
+    <div class="card"><div class="small muted">月別の件数（区分別・発生日ベース）</div><div class="chartbox"><canvas id="ch1"></canvas></div></div>
+    <div class="card"><div class="small muted">原因区分別の件数</div><div class="chartbox"><canvas id="ch2"></canvas></div></div>
+  </div><div class="grid charts2" style="margin-top:12px">
+    <div class="card"><div class="small muted">事業別の件数（未完了／完了）</div><div class="chartbox"><canvas id="ch3"></canvas></div></div>
+    <div class="card"><div class="small muted">部門別の件数</div><div class="chartbox"><canvas id="ch4"></canvas></div></div>
+  </div>`;
+  return h;
+}
+function drawCharts(){
+  if (!window.Chart) return;
+  Chart.defaults.datasets.bar.maxBarThickness = 44;
+  Chart.defaults.font.family = '"Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif';
+  const C = D.claims;
+  // 月：第19期（2026/12〜2027/11）
+  const months = []; for (let i=0;i<12;i++){ const d=new Date(2026,11+i,1); months.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`); }
+  const colors = {'クレーム':'#c62828','苦情':'#e08a00','意見・提案':'#2e8b57','不当要求の疑い':'#6a1b9a'};
+  const ds = KINDS.map(k=>({label:k, backgroundColor:colors[k], data:months.map(m=>C.filter(c=>String(v(c,K.date)).startsWith(m) && v(c,K.kind)===k).length)}));
+  charts.push(new Chart(document.getElementById('ch1'), {type:'bar', data:{labels:months.map(m=>m.replace('-','/')), datasets:ds}, options:{maintainAspectRatio:false, scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,ticks:{precision:0}}}, plugins:{legend:{position:'bottom'}}}}));
+  const count = key => { const o={}; C.forEach(c=>{ const k=v(c,key)||'未入力'; o[k]=(o[k]||0)+1; }); return Object.entries(o).sort((a,b)=>b[1]-a[1]); };
+  const cz = count(K.causeKind);
+  charts.push(new Chart(document.getElementById('ch2'), {type:'bar', data:{labels:cz.map(x=>x[0]), datasets:[{label:'件数',data:cz.map(x=>x[1]),backgroundColor:'#1f3c6e'}]}, options:{indexAxis:'y',maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{beginAtZero:true,ticks:{precision:0}}}}}));
+  const bz = count(K.biz).map(x=>x[0]);
+  charts.push(new Chart(document.getElementById('ch3'), {type:'bar', data:{labels:bz, datasets:[
+    {label:'未完了',backgroundColor:'#e08a00',data:bz.map(b=>C.filter(c=>(v(c,K.biz)||'未入力')===b && v(c,K.status)!=='完了').length)},
+    {label:'完了',backgroundColor:'#9fb3d1',data:bz.map(b=>C.filter(c=>(v(c,K.biz)||'未入力')===b && v(c,K.status)==='完了').length)}]},
+    options:{maintainAspectRatio:false,scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,ticks:{precision:0}}},plugins:{legend:{position:'bottom'}}}}));
+  const dz = count(K.dept);
+  charts.push(new Chart(document.getElementById('ch4'), {type:'bar', data:{labels:dz.map(x=>x[0]), datasets:[{label:'件数',data:dz.map(x=>x[1]),backgroundColor:'#5b7bb0'}]}, options:{maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{precision:0}}}}}));
+}
+
+/* ===== 案件一覧 ===== */
+function uniq(arr,key){ return [...new Set(arr.map(x=>v(x,key)).filter(x=>!blank(x)))]; }
+function list(){
+  const f = listFilter, C = D.claims;
+  const opt = (name,vals,cur,all) => `<select onchange="listFilter.${name}=this.value;render()"><option value="">${all}</option>${vals.map(x=>`<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
+  let rows = C.slice().sort((a,b)=>String(v(b,K.date)).localeCompare(String(v(a,K.date))));
+  if (f.kind) rows = rows.filter(c=>v(c,K.kind)===f.kind);
+  if (f.biz) rows = rows.filter(c=>v(c,K.biz)===f.biz);
+  if (f.dept) rows = rows.filter(c=>v(c,K.dept)===f.dept);
+  if (f.status==='未完了') rows = rows.filter(c=>v(c,K.status)!=='完了'); else if (f.status) rows = rows.filter(c=>v(c,K.status)===f.status);
+  if (f.alert) { const a = ALERTS.find(x=>x.id===f.alert); if (a) rows = rows.filter(a.test); }
+  if (f.q) { const q=f.q.toLowerCase(); rows = rows.filter(c=>Object.values(c).join(' ').toLowerCase().includes(q)); }
+
+  let h = `<div class="filters">
+    <input type="search" placeholder="顧客名・当事者・内容で検索" value="${esc(f.q||'')}" oninput="listFilter.q=this.value;clearTimeout(window._t);window._t=setTimeout(render,250)">
+    ${opt('kind',KINDS,f.kind,'区分：すべて')}
+    ${opt('biz',uniq(C,K.biz),f.biz,'事業：すべて')}
+    ${opt('dept',uniq(C,K.dept),f.dept,'部門：すべて')}
+    ${opt('status',['未完了','受付','対応中','解決確認待ち','解決','再発防止策の実施中','完了'],f.status,'ステータス：すべて')}
+    <select onchange="listFilter.alert=this.value;render()"><option value="">要対応：すべて</option>${ALERTS.map(a=>`<option value="${a.id}" ${a.id===f.alert?'selected':''}>${a.label}</option>`).join('')}</select>
+    <span class="muted small">${rows.length}件</span>
+  </div>`;
+  if (!rows.length) return h + `<div class="empty">該当する案件はありません。</div>`;
+  h += `<table><thead><tr><th>管理No</th><th>発生日</th><th>区分</th><th>事業／部門</th><th>顧客名</th><th>当事者／同行者</th><th>内容（事実）</th><th>ステータス</th><th>要対応</th></tr></thead><tbody>`;
+  rows.forEach(c=>{
+    const al = alertsOf(c);
+    h += `<tr class="click" onclick="openClaim('${esc(v(c,K.no))}')">
+      <td><b>${esc(v(c,K.no))}</b>${v(c,K.safety)==='はい'?'<br><span class="chip c-red">安全</span>':''}</td>
+      <td>${day(v(c,K.date))}</td><td>${kindChip(v(c,K.kind))}<br><span class="small muted">${esc(v(c,K.sev))}</span></td>
+      <td>${esc(v(c,K.biz))}<br><span class="small muted">${esc(v(c,K.dept))}</span></td>
+      <td>${esc(v(c,K.cust))}<br><span class="small muted">${esc(v(c,K.item))}</span></td>
+      <td>${esc(v(c,K.party))}<br><span class="small muted">${blank(v(c,K.partner))?'同行者なし':esc(v(c,K.partner))}</span></td>
+      <td class="small">${esc(String(v(c,K.fact)).slice(0,70))}${String(v(c,K.fact)).length>70?'…':''}</td>
+      <td>${statusChip(v(c,K.status))}</td>
+      <td>${al.length? al.map(a=>`<span class="chip ${a.red?'c-red':'c-amber'}">${a.label}</span>`).join(''): '<span class="chip c-green">なし</span>'}</td></tr>`;
+  });
+  return h + `</tbody></table>`;
+}
+
+/* ===== 案件詳細 ===== */
+function openClaim(no){
+  const c = D.claims.find(x=>String(v(x,K.no))===String(no)); if(!c) return;
+  const al = alertsOf(c);
+  const ms = D.measures.filter(m=>v(m,M.claim)===v(c,K.no));
+  const st = D.studies.filter(s=>v(s,S.claim)===v(c,K.no));
+  const row = (label,val) => `<dt>${label}</dt><dd>${val===''||val==null?'<span class="muted">—</span>':val}</dd>`;
+  const ck = b => isTrue(b)?'<span class="chip c-green">済</span>':'<span class="chip c-gray">未</span>';
+  const steps = [
+    ['第一報', !blank(v(c,K.first)), v(c,K.firstOk)==='×'],
+    ['同行対応', !blank(v(c,K.partner)), false],
+    ['報告書', v(c,K.loss)!=='有' || !blank(v(c,K.reportDate)), v(c,K.loss)==='有' && blank(v(c,K.reportDate))],
+    ['「もうよい」', !blank(v(c,K.okDate)), false],
+    ['解決の確認', isTrue(v(c,K.chkSafe))&&isTrue(v(c,K.chkRun))&&isTrue(v(c,K.chkFix)), false],
+    ['原因の検証', !blank(v(c,K.cause)), false],
+    ['再発防止策', ms.length>0 && ms.every(m=>v(m,M.state)==='完了'), ms.some(m=>v(m,M.over)==='超過')],
+    ['勉強会', st.length>0, false]
+  ];
+  let h = `<div class="dh"><button class="x" onclick="closeDrawer()">×</button>
+    <h3>${esc(v(c,K.no))}　${esc(v(c,K.cust))}</h3>
+    <div class="small">${day(v(c,K.date))}　${esc(v(c,K.kind))}　${esc(v(c,K.biz))}　${esc(v(c,K.dept))}　<a style="color:#cfe0ff" target="_blank" href="${rowLink(D.gids.claims,c._row)}">台帳のこの行を開く</a></div></div>
+    <div class="db">
+    <div class="sec"><h4>進み具合</h4><div class="steps">${steps.map(s=>`<div class="step ${s[2]?'ng':(s[1]?'done':'')}">${s[0]}</div>`).join('')}</div></div>
+    ${al.length?`<div class="sec"><h4>方針どおりにできていない点</h4>${al.map(a=>`<div style="margin:4px 0"><span class="chip ${a.red?'c-red':'c-amber'}">${a.label}</span> <span class="small muted">${a.desc}</span></div>`).join('')}</div>`:''}
+    <div class="sec"><h4>基本情報</h4><dl>
+      ${row('ステータス',statusChip(v(c,K.status)))}${row('区分・深刻度',esc(v(c,K.kind))+'　'+esc(v(c,K.sev)))}
+      ${row('安全案件',v(c,K.safety)==='はい'?'<span class="chip c-red">はい</span>':esc(v(c,K.safety)))}
+      ${row('商品・案件名',esc(v(c,K.item)))}${row('HubSpot',blank(v(c,K.hub))?'':`<a target="_blank" href="${esc(v(c,K.hub))}">開く</a>`)}
+      ${row('当事者',esc(v(c,K.party)))}${row('第一次対応者',esc(v(c,K.firstStaff)))}${row('同行者',esc(v(c,K.partner)))}${row('上司',esc(v(c,K.boss)))}
+    </dl></div>
+    <div class="sec"><h4>時刻（対処1・2）</h4><dl>
+      ${row('発生時刻',hm(v(c,K.occ)))}${row('受付時刻',hm(v(c,K.recv)))}${row('お客様への第一報',hm(v(c,K.first)))}
+      ${row('第一報までの時間',blank(v(c,K.firstMin))?'':esc(v(c,K.firstMin))+'分 '+(v(c,K.firstOk)==='×'?'<span class="chip c-red">30分超</span>':'<span class="chip c-green">30分以内</span>'))}
+    </dl></div>
+    <div class="sec"><h4>内容と対応</h4><dl>
+      ${row('クレーム内容（事実）',esc(v(c,K.fact)))}${row('お客様の声',esc(v(c,K.voice)))}${row('対応内容',esc(v(c,K.action)))}
+    </dl></div>
+    <div class="sec"><h4>損失と報告書（対処5・解決2）</h4><dl>
+      ${row('損失の発生',esc(v(c,K.loss)))}${row('予測損失',yen(v(c,K.lossEst)))}${row('確定損失',yen(v(c,K.lossFix)))}${row('社長決裁',esc(v(c,K.pres)))}
+      ${row('報告書の提出日',day(v(c,K.reportDate))+(v(c,K.sameDay)==='×'?' <span class="chip c-red">当日提出でない</span>':''))}
+    </dl></div>
+    <div class="sec"><h4>解決と原因（解決1・対策2）</h4><dl>
+      ${row('「もうよい」と言われた日',day(v(c,K.okDate)))}${row('解決までの日数',blank(v(c,K.days))?'':esc(v(c,K.days))+'日')}
+      ${row('安全性の確認',ck(v(c,K.chkSafe)))}${row('正常稼働の確認',ck(v(c,K.chkRun)))}${row('是正措置の完了',ck(v(c,K.chkFix)))}
+      ${row('原因区分',esc(v(c,K.causeKind)))}${row('原因',esc(v(c,K.cause)))}
+    </dl></div>
+    <div class="sec"><h4>縦ラインのチェック</h4><dl>${row('上司',ck(v(c,K.cBoss)))}${row('経営幹部',ck(v(c,K.cExec)))}${row('副社長',ck(v(c,K.cVp)))}${row('備考',esc(v(c,K.note)))}</dl></div>
+    <div class="sec"><h4>再発防止策（${ms.length}件）</h4>${ms.length? ms.map(m=>`<div class="card" style="margin-bottom:6px"><b>${esc(v(m,M.no))}</b> ${esc(v(m,M.what))}<div class="small muted">反映先：${esc(v(m,M.where))}　責任者：${esc(v(m,M.owner))}　期限：${day(v(m,M.due))}　${esc(v(m,M.state))}${v(m,M.over)==='超過'?' <span class="chip c-red">期限超過</span>':''}</div></div>`).join(''):'<div class="muted small">まだ登録されていません。台帳の「再発防止策」タブに記入してください。</div>'}</div>
+    <div class="sec"><h4>勉強会（${st.length}回）</h4>${st.length? st.map(s=>`<div class="card" style="margin-bottom:6px"><b>${day(v(s,S.date))}</b> ${esc(v(s,S.theme))}<div class="small muted">受講率 ${pctCell(v(s,S.attRate))}　合格率 ${pctCell(v(s,S.passRate))}</div></div>`).join(''):'<div class="muted small">この事例を使った勉強会はまだありません。</div>'}</div>
+    </div>`;
+  document.getElementById('drawer').innerHTML = h;
+  document.getElementById('drawer').classList.add('open'); document.getElementById('shade').classList.add('open');
+}
+function closeDrawer(){ document.getElementById('drawer').classList.remove('open'); document.getElementById('shade').classList.remove('open'); }
+function pctCell(x){ return (blank(x)||isNaN(x)) ? '—' : Math.round(Number(x)*1000)/10+'%'; }
+
+/* ===== 再発防止策 ===== */
+function measures(){
+  const Ms = D.measures.slice().sort((a,b)=>String(v(a,M.due)).localeCompare(String(v(b,M.due))));
+  const soon = D.measures.filter(m=>{ const n1=daysSince(v(m,M.c1)), n2=daysSince(v(m,M.c2)); return blank(v(m,M.again)) && ((n1!=null && n1>=-14) || (n2!=null && n2>=-14)); });
+  let h = `<div class="lead">原因は人ではなく仕組み・業務プロセスから検証し、対策を決めて実行します（クレーム方針 対策2）。完了日の${D.settings.check1Days}日後と${D.settings.check2Days}日後に、同じ原因で再発していないかを確認します。</div>`;
+  h += `<div class="grid kpis">
+    <div class="card kpi"><div class="l">対策の数</div><div class="v">${Ms.length}件</div><div class="t">完了 ${Ms.filter(m=>v(m,M.state)==='完了').length}件</div></div>
+    <div class="card kpi ${Ms.some(m=>v(m,M.over)==='超過')?'bad':''}"><div class="l">期限超過</div><div class="v">${Ms.filter(m=>v(m,M.over)==='超過').length}件</div><div class="t">目標 0件</div></div>
+    <div class="card kpi ${soon.length?'bad':''}"><div class="l">効果確認が近い・未記入</div><div class="v">${soon.length}件</div><div class="t">再発の有無を記入</div></div>
+    <div class="card kpi ${Ms.some(m=>v(m,M.again)==='あり')?'bad':''}"><div class="l">同一原因の再発</div><div class="v">${Ms.filter(m=>v(m,M.again)==='あり').length}件</div><div class="t">目標 0件</div></div></div><h2>対策一覧</h2>`;
+  if (!Ms.length) return h + `<div class="empty">まだ対策が登録されていません。台帳の「再発防止策」タブに記入してください。</div>`;
+  h += `<table><thead><tr><th>対策No</th><th>管理No</th><th>原因</th><th>対策の内容</th><th>反映先</th><th>責任者</th><th>期限</th><th>実施状況</th><th>効果確認</th><th>再発</th></tr></thead><tbody>`;
+  Ms.forEach(m=>{
+    h += `<tr class="click" onclick="openClaim('${esc(v(m,M.claim))}')"><td><b>${esc(v(m,M.no))}</b></td><td>${esc(v(m,M.claim))}</td><td class="small">${esc(v(m,M.cause))}</td><td>${esc(v(m,M.what))}</td><td>${esc(v(m,M.where))}</td><td>${esc(v(m,M.owner))}</td>
+      <td>${day(v(m,M.due))}${v(m,M.over)==='超過'?'<br><span class="chip c-red">期限超過</span>':''}</td>
+      <td>${v(m,M.state)==='完了'?'<span class="chip c-green">完了</span>':`<span class="chip c-amber">${esc(v(m,M.state)||'未入力')}</span>`}</td>
+      <td class="small">${day(v(m,M.c1))}<br>${day(v(m,M.c2))}</td>
+      <td>${v(m,M.again)==='あり'?'<span class="chip c-red">あり</span>':(v(m,M.again)==='なし'?'<span class="chip c-green">なし</span>':'<span class="muted">—</span>')}</td></tr>`;
+  });
+  return h + `</tbody></table>`;
+}
+
+/* ===== 勉強会 ===== */
+function study(){
+  const St = D.studies.slice().sort((a,b)=>String(v(b,S.date)).localeCompare(String(v(a,S.date))));
+  const need = D.claims.filter(c=>v(c,K.kind)!=='意見・提案' && !D.studies.some(s=>v(s,S.claim)===v(c,K.no)))
+    .sort((a,b)=>String(v(a,K.date)).localeCompare(String(v(b,K.date))));
+  let h = `<div class="lead">発生した事例をそのまま教材にします。発生から${D.settings.studyDays}日以内に勉強会を開き、予定は副社長へ共有します。</div>`;
+  h += `<h2>勉強会の候補（まだ教材にしていない事例：${need.length}件）</h2>`;
+  if (need.length){
+    h += `<div class="grid cases">` + need.slice(0,12).map(c=>{ const n=daysSince(v(c,K.date)); const late = n!=null && n>D.settings.studyDays;
+      return `<div class="card case" onclick="openClaim('${esc(v(c,K.no))}')" style="cursor:pointer"><h5>${esc(v(c,K.no))} ${kindChip(v(c,K.kind))} ${late?'<span class="chip c-red">'+n+'日経過</span>':(n!=null&&n>=0?'<span class="chip c-amber">'+n+'日経過</span>':'')}</h5>
+      <div class="small muted">${day(v(c,K.date))}　${esc(v(c,K.biz))}　${esc(v(c,K.dept))}</div><p>${esc(String(v(c,K.fact)).slice(0,90))}</p>
+      <div class="lab">原因</div><p>${esc(v(c,K.cause))||'<span class="muted">未記入</span>'}</p></div>`; }).join('') + `</div>`;
+  } else h += `<div class="empty">候補はありません。</div>`;
+  h += `<h2>開催記録</h2>`;
+  if (!St.length) return h + `<div class="empty">まだ記録がありません。台帳の「勉強会」タブに記入してください。</div>`;
+  h += `<table><thead><tr><th>開催日</th><th>事例</th><th>テーマ</th><th>対象部門</th><th>講師</th><th>受講率</th><th>合格率</th><th>発生からの日数</th><th>副社長へ共有</th><th>振り返り</th></tr></thead><tbody>`;
+  St.forEach(s=>{
+    h += `<tr><td>${day(v(s,S.date))}</td><td><a href="javascript:openClaim('${esc(v(s,S.claim))}')">${esc(v(s,S.claim))}</a></td><td>${esc(v(s,S.theme))}</td><td>${esc(v(s,S.dept))}</td><td>${esc(v(s,S.teacher))}</td>
+      <td>${pctCell(v(s,S.attRate))}<div class="small muted">${esc(v(s,S.att))}／${esc(v(s,S.target))}人</div></td><td>${pctCell(v(s,S.passRate))}</td>
+      <td>${blank(v(s,S.gap))?'—':esc(v(s,S.gap))+'日'} ${v(s,S.inTime)==='×'?'<span class="chip c-red">期限超過</span>':(v(s,S.inTime)==='○'?'<span class="chip c-green">期限内</span>':'')}</td>
+      <td>${isTrue(v(s,S.vp))?'<span class="chip c-green">済</span>':'<span class="chip c-gray">未</span>'}</td><td class="small">${esc(v(s,S.refl))}</td></tr>`;
+  });
+  return h + `</tbody></table>`;
+}
+
+/* ===== 事例ライブラリ ===== */
+function library(){
+  const q = (listFilter.lq||'').toLowerCase();
+  let cs = D.claims.filter(c=>!blank(v(c,K.fact)));
+  if (listFilter.lcause) cs = cs.filter(c=>v(c,K.causeKind)===listFilter.lcause);
+  if (q) cs = cs.filter(c=>Object.values(c).join(' ').toLowerCase().includes(q) || D.measures.some(m=>v(m,M.claim)===v(c,K.no) && Object.values(m).join(' ').toLowerCase().includes(q)));
+  cs.sort((a,b)=>String(v(b,K.date)).localeCompare(String(v(a,K.date))));
+  let h = `<div class="lead">過去の事例を、原因と再発防止策とあわせて探せます。商談や工事の前に、同じ事業・同じ原因の事例を確認してください。</div>
+  <div class="filters"><input type="search" placeholder="キーワード（例：日程、説明、配線）" value="${esc(listFilter.lq||'')}" oninput="listFilter.lq=this.value;clearTimeout(window._t);window._t=setTimeout(render,250)">
+  <select onchange="listFilter.lcause=this.value;render()"><option value="">原因区分：すべて</option>${uniq(D.claims,K.causeKind).map(x=>`<option ${x===listFilter.lcause?'selected':''}>${esc(x)}</option>`).join('')}</select>
+  <span class="muted small">${cs.length}件</span></div>`;
+  if (!cs.length) return h + `<div class="empty">該当する事例はありません。</div>`;
+  h += `<div class="grid cases">` + cs.map(c=>{
+    const ms = D.measures.filter(m=>v(m,M.claim)===v(c,K.no));
+    return `<div class="card case"><h5>${esc(v(c,K.no))} ${kindChip(v(c,K.kind))} ${statusChip(v(c,K.status))}</h5>
+      <div class="small muted">${day(v(c,K.date))}　${esc(v(c,K.biz))}　${esc(v(c,K.dept))}　当事者：${esc(v(c,K.party))}</div>
+      <div class="lab">何が起きたか</div><p>${esc(v(c,K.fact))}</p>
+      ${blank(v(c,K.voice))?'':`<div class="lab">お客様の声</div><p>${esc(v(c,K.voice))}</p>`}
+      <div class="lab">原因（${esc(v(c,K.causeKind))||'区分未入力'}）</div><p>${esc(v(c,K.cause))||'<span class="muted">未記入</span>'}</p>
+      <div class="lab">再発防止策</div>${ms.length? ms.map(m=>`<p>・${esc(v(m,M.what))}（${esc(v(m,M.where))}／${esc(v(m,M.state))}）</p>`).join(''):'<p class="muted">未登録</p>'}
+      <div style="margin-top:8px"><a href="javascript:openClaim('${esc(v(c,K.no))}')">詳細を見る</a></div></div>`;
+  }).join('') + `</div>`;
+  return h;
+}
+
+if (window.SAMPLE) { load(); }
+else {
+  EC.guard({ app: 'claim-board', name: 'クレームゼロ・ボード', allow: ['admin','manager','sales','field'] })
+    .then(function(){ EC.mountBadge('#userBadge'); load(); });
+}
+</script>
+</body>
+</html>
