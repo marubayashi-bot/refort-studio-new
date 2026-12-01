@@ -423,10 +423,14 @@ const SPAN_LIMIT=8;
 
 /* ========== 状態 ========== */
 /* ========== バージョンと更新履歴 ========== */
-const APP_VERSION='ver.2026.12.01a';
+const APP_VERSION='ver.2026.12.01b';
 const SEEN_KEY='orgdesign_seen_version';
 /* 新しいものを上に。[版, 日付, [変更点...]] */
 const CHANGELOG=[
+  ['ver.2026.12.01b','2026/12/01',[
+    'ミルメの取り込みで、適職診断14職種と人材診断の長所・短所も保存するようにしました（社員マスタ版・端末版の両方）。すでに取り込み済みの結果には含まれないため、AIの材料にするには一度取り込み直してください。',
+    'AIの組織案は、社員マスタで「紐付けを確認済み」のミルメ結果だけを使います。確認待ちの結果は使いません。未来組織計画の画面に、いま何名分が使えるかを表示します。'
+  ]],
   ['ver.2026.12.01a','2026/12/01',[
     '【未来組織計画】に「AIに理想の組織案を作ってもらう」を追加しました。現在の組織と社員の適性をもとにAIが組織案を作り、シナリオとして組織図に描きます。見比べて、納得できない配置はドラッグで直せます。正式組織は変わりません。',
     '社員カードを開くと、AIがその配置にした理由が表示されます。',
@@ -1302,7 +1306,9 @@ function orgPlanPayload(){
     if(p.growth)r.育成テーマ=p.growth;
     if(p.career)r.キャリア希望=p.career;
     if(sens){
-      const m=mm.get(nkey(p.name));
+      const srv=(MS.on&&p.empId)?milmeLatest(p.empId):null;
+      const sm=srv&&srv.metrics?srv.metrics:null;
+      const m=sm?{jobs:sm.jobs||{},pros:sm.pros||'',cons:sm.cons||'',basic:sm.basic,procMax:sm.proc_max}:mm.get(nkey(p.name));
       if(m){
         if(m.jobs&&Object.keys(m.jobs).length)r.適職診断=m.jobs;
         if(m.pros)r.長所=m.pros;
@@ -1415,12 +1421,17 @@ function aiPlanBox(){
 function aiPlanPanel(){
   if(!canEdit())return '';
   const mm=milmeData(),mp=marcoData();
+  const srvN=MS.on?D.official.people.filter(p=>isActive(p)&&p.empId&&milmeLatest(p.empId)).length:0;
+  const srvWait=MS.on?MS.milme.filter(r=>r.match_status!=='linked'||!r.confirmed_by).length:0;
+  const mmSrc=MS.on
+    ?`社員マスタの確認済み <b>${srvN}名</b>${srvWait?`（紐付けの確認待ち ${srvWait}件はまだ渡せません）`:''}${mm?`／この端末のファイル <b>${mm.rows.length}名</b>`:''}`
+    :(mm?`<b>${mm.rows.length}名</b>（${esc(mm.file)}）`:'<b>未取込</b>');
   const sc=isOfficial()?null:org();
   const a=sc&&sc.ai;
   return `<h3 style="margin-top:26px">AIに理想の組織案を作ってもらう</h3>
   <p class="lead">現在の組織と社員の適性をもとに、AIが組織案を作ります。できた案はシナリオとして組織図に描かれ、見比べて直せます。正式組織は変わりません。</p>
   ${canMilme()?`<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">
-    <span class="note">適性データ：ミルメ ${mm?`<b>${mm.rows.length}名</b>（${esc(mm.file)}）`:'<b>未取込</b>'}　／　マルコポーロ ${mp?`<b>${mp.rows.length}名</b>（${esc(mp.file)}）`:'<b>未取込</b>'}</span>
+    <span class="note">適性データ：ミルメ ${mmSrc}　／　マルコポーロ ${mp?`<b>${mp.rows.length}名</b>（${esc(mp.file)}）`:'<b>未取込</b>'}</span>
     <label class="btn sm" style="cursor:pointer">マルコポーロのPDFを読み込む<input type="file" id="marcoFile" accept=".pdf" hidden></label>
     ${mp?'<button class="btn sm del" data-act="marcoDel">この端末から削除</button>':''}
   </div>`:'<p class="note">適性データ（ミルメ・マルコポーロ）は社長・副社長のみ利用できます。組織構造と役割の情報だけで案を作ります。</p>'}
@@ -2306,15 +2317,19 @@ async function parseMilmeFile(file){
   const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
   const hi=rows.findIndex(r=>r.some(c=>/受検者名|氏名/.test(String(c))));if(hi<0)throw new Error('「受検者名」の列が見つかりません');
   const H=rows[hi].map(h=>String(h).trim());const col=re=>H.findIndex(h=>re.test(h));
-  const ci={name:col(/受検者名|氏名/),no:col(/社員番号|社員コード|従業員番号|受検者ID|受検者番号/),date:col(/受検日|実施日|受験日/),kind:col(/^区分$/),basic:col(/【基礎】点数/),fail:col(/【応用】失敗平均/),fp:col(/【応用】FP率平均/)};
+  const ci={name:col(/受検者名|氏名/),no:col(/社員番号|社員コード|従業員番号|受検者ID|受検者番号/),date:col(/受検日|実施日|受験日/),kind:col(/^区分$/),basic:col(/【基礎】点数/),fail:col(/【応用】失敗平均/),fp:col(/【応用】FP率平均/),
+    pros:col(/【人材診断】長所/),cons:col(/【人材診断】短所/)};
   const procCols=H.map((h,i)=>{const m=h.match(/【応用(\d)】処理数/);return m?{i,n:m[1]}:null}).filter(Boolean);
+  const jobCols=H.map((h,i)=>{const m=h.match(/【適職診断】(.+)/);return m?{i,n:m[1]}:null}).filter(Boolean);
   const miss=[!(ci.basic>=0)&&'【基礎】点数',!procCols.length&&'【応用1〜3】処理数',!(ci.fail>=0)&&'【応用】失敗平均',!(ci.fp>=0)&&'【応用】FP率平均'].filter(Boolean);
   if(miss.length)throw new Error('列が見つかりません：'+miss.join('、'));
   const num=v=>{const x=parseFloat(String(v).replace(/,/g,''));return isFinite(x)?x:null};
   const dt=v=>{if(v===''||v==null)return '';if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return ymd(d)}const m=String(v).match(/(\d{4})[\/\-年.](\d{1,2})[\/\-月.](\d{1,2})/);return m?`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`:''};
   const labels={basic:H[ci.basic],proc:procCols.map(c=>H[c.i]).join('・'),fail:H[ci.fail],fp:H[ci.fp]};
   return {labels,rows:rows.slice(hi+1).filter(r=>String(r[ci.name]||'').trim()).map(r=>{let best=null,which='';procCols.forEach(c=>{const v=num(r[c.i]);if(v!=null&&(best==null||v>best)){best=v;which='応用'+c.n}});
-    return {name:String(r[ci.name]).trim(),no:ci.no>=0?String(r[ci.no]).trim():'',date:ci.date>=0?dt(r[ci.date]):'',kind:ci.kind>=0?String(r[ci.kind]).trim():'',basic:num(r[ci.basic]),procMax:best,procWhich:which,fail:num(r[ci.fail]),fp:num(r[ci.fp])}})};
+    const jobs={};jobCols.forEach(c=>{const v=String(r[c.i]||'').trim();if(v&&v!=='不合格')jobs[c.n]=v});
+    return {name:String(r[ci.name]).trim(),no:ci.no>=0?String(r[ci.no]).trim():'',date:ci.date>=0?dt(r[ci.date]):'',kind:ci.kind>=0?String(r[ci.kind]).trim():'',basic:num(r[ci.basic]),procMax:best,procWhich:which,fail:num(r[ci.fail]),fp:num(r[ci.fp]),
+      jobs,pros:ci.pros>=0?String(r[ci.pros]||'').trim():'',cons:ci.cons>=0?String(r[ci.cons]||'').trim():''}})};
 }
 async function importMilmeMaster(parsed,fileName){
   const rows=parsed.rows;if(!rows.length){toast('受検者のデータがありません');return}
@@ -2330,7 +2345,7 @@ async function importMilmeMaster(parsed,fileName){
   const out=rows.map(x=>{const byNo=x.no?MS.emps.filter(e=>e.employee_no&&nkey(e.employee_no)===nkey(x.no)):[];
     const e=byNo.length===1?byNo[0]:null;
     return {employee_id:e?.id||null,employee_no:x.no||e?.employee_no||'',name_in_file:x.name,test_date:x.date||r.form.date||null,test_version:r.form.ver.trim(),source_file:fileName,kind:x.kind,
-      metrics:{basic:x.basic,proc_max:x.procMax,proc_which:x.procWhich,fail:x.fail,fp:x.fp,labels:parsed.labels},
+      metrics:{basic:x.basic,proc_max:x.procMax,proc_which:x.procWhich,fail:x.fail,fp:x.fp,labels:parsed.labels,jobs:x.jobs||{},pros:x.pros||'',cons:x.cons||''},
       match_status:e?'linked':(MS.emps.filter(y=>nkey(y.full_name)===nkey(x.name)).length>1?'ambiguous':'unmatched'),
       confirmed_by:e?(me.name||me.email)+'（社員番号で一致）':null,confirmed_at:e?jstNow():null}});
   await once('milme-import',async()=>{try{const n=await BK().saveMilme(out);await masterReload();render();toast(`${n}件を取り込みました（社員番号で紐付け ${out.filter(x=>x.employee_id).length}件／確認待ち ${out.filter(x=>!x.employee_id).length}件）`)}catch(e){toast('取り込めませんでした：'+e.message)}});
