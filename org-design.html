@@ -423,10 +423,14 @@ const SPAN_LIMIT=8;
 
 /* ========== 状態 ========== */
 /* ========== バージョンと更新履歴 ========== */
-const APP_VERSION='ver.2026.12.01b';
+const APP_VERSION='ver.2026.12.01c';
 const SEEN_KEY='orgdesign_seen_version';
 /* 新しいものを上に。[版, 日付, [変更点...]] */
 const CHANGELOG=[
+  ['ver.2026.12.01c','2026/12/01',[
+    '社員データの取込で「在籍状況」「兼務」「備考」の列も読むようにしました。採用予定の枠や兼務を、表からそのまま取り込めます。',
+    '適性データの氏名の突合を改善しました。氏名が完全に一致しなくても、苗字が社内で一意ならその人の結果として扱います（組織図と検査結果で名前の表記が違う場合の取りこぼし対策）。'
+  ]],
   ['ver.2026.12.01b','2026/12/01',[
     'ミルメの取り込みで、適職診断14職種と人材診断の長所・短所も保存するようにしました（社員マスタ版・端末版の両方）。すでに取り込み済みの結果には含まれないため、AIの材料にするには一度取り込み直してください。',
     'AIの組織案は、社員マスタで「紐付けを確認済み」のミルメ結果だけを使います。確認待ちの結果は使いません。未来組織計画の画面に、いま何名分が使えるかを表示します。'
@@ -1196,7 +1200,7 @@ async function addPerson(){
 
 /* ========== 取込（表の貼り付け） ========== */
 async function importTable(){
-  const r=await modal({title:'社員データを取込',body:`<div class="note">スプレッドシート・Excelの表を、見出し行ごとコピーして貼り付けてください。<br>使う列：部署（所属）・氏名・役職・役割・上位部署・上司（直属上司）・入社・勤務地。役割定義シートのように1人が複数行ある表でも、氏名ごとに1人にまとめます。役割に「部門長」を含む人は部門長になります。</div>
+  const r=await modal({title:'社員データを取込',body:`<div class="note">スプレッドシート・Excelの表を、見出し行ごとコピーして貼り付けてください。<br>使う列：部署（所属）・氏名・役職・役割・上位部署・上司（直属上司）・入社・勤務地・在籍状況・兼務・備考。役割定義シートのように1人が複数行ある表でも、氏名ごとに1人にまとめます。役割に「部門長」を含む人は部門長になります。</div>
     <textarea name="txt" placeholder="部署&#9;役職&#9;氏名&#9;役割"></textarea>
     <label>取込み方<select name="how"><option value="replace">今の組織を置き換える</option><option value="add">今の組織に追加する</option></select></label>
     <div class="note">取込先：${isOfficial()?'正式組織':'シナリオ「'+esc(org().name)+'」'}</div>`,
@@ -1204,7 +1208,8 @@ async function importTable(){
   if(!r.key||!r.form.txt.trim())return;
   const rows=r.form.txt.trim().split(/\r?\n/).map(l=>{const sep=l.includes('\t')?'\t':',';return l.split(sep).map(s=>s.trim().replace(/^"|"$/g,''))});
   const H=rows.shift();const col=re=>H.findIndex(h=>re.test(h));
-  const ci={dept:col(/部署|所属|部門/),name:col(/氏名|名前|社員名/),title:col(/役職/),role:col(/^役割$|役割名/),parent:col(/上位|親部署/),boss:col(/上司/),joined:col(/入社/),loc:col(/勤務地|拠点/)};
+  const ci={dept:col(/部署|所属|部門/),name:col(/氏名|名前|社員名/),title:col(/役職/),role:col(/^役割$|役割名/),parent:col(/上位|親部署/),boss:col(/上司/),joined:col(/入社/),loc:col(/勤務地|拠点/),
+    status:col(/在籍状況|^状況$|ステータス/),conc:col(/兼務/),note:col(/備考|メモ/)};
   if(ci.name<0){toast('「氏名」の列が見つかりません。見出し行も一緒に貼り付けてください');return}
   const o=org();
   if(r.form.how==='replace'){o.depts=[{id:'top',name:'代表取締役',parentId:null,hue:0}];o.people=[];D.pending=isOfficial()?[]:D.pending}
@@ -1212,17 +1217,19 @@ async function importTable(){
   const getDept=(name,parent)=>{if(!name)return null;if(byName.has(name))return byName.get(name).id;
     let pid='top';if(parent){pid=getDept(parent,null)}if(!deptById(pid,o))pid=roots(o)[0]?.id||null;
     const d={id:uid('d'),name,parentId:pid,hue:o.depts.length};o.depts.push(d);byName.set(name,d);return d.id};
-  let lastDept='',added=0;const bossNm=new Map();
+  let lastDept='',added=0;const bossNm=new Map(),concNm=new Map();
   rows.forEach(c=>{
     const g=i=>i>=0?(c[i]||'').trim():'';
     const dn=g(ci.dept)||lastDept;lastDept=dn;const nm=g(ci.name);if(!nm)return;
     const role=g(ci.role);
     if(seen.has(nm)){const p=seen.get(nm);if(/部門長/.test(role))p.isHead=true;return}
     const t=TITLES.find(x=>g(ci.title).includes(x))||(g(ci.title).includes('リーダー')?'係長':'一般');
-    const p=newPerson({name:nm,deptId:dn==='代表取締役'?'top':getDept(dn,g(ci.parent)),title:t,isHead:/部門長/.test(role),roleName:role&&!/部門長/.test(role)&&role.length<20?role:'',joined:g(ci.joined),location:g(ci.loc)||'越谷本社'});
-    o.people.push(p);seen.set(nm,p);added++;if(g(ci.boss))bossNm.set(p,g(ci.boss));
+    const st=STATUS.find(x=>g(ci.status)===x)||'在籍';
+    const p=newPerson({name:nm,deptId:dn==='代表取締役'?'top':getDept(dn,g(ci.parent)),title:t,isHead:/部門長/.test(role),roleName:role&&!/部門長/.test(role)&&role.length<20?role:'',joined:g(ci.joined),location:g(ci.loc)||'越谷本社',status:st,growth:g(ci.note)});
+    o.people.push(p);seen.set(nm,p);added++;if(g(ci.boss))bossNm.set(p,g(ci.boss));if(g(ci.conc))concNm.set(p,g(ci.conc));
   });
   bossNm.forEach((bn,p)=>{const b=seen.get(bn)||o.people.find(x=>x.name.replace(/\s/g,'')===bn.replace(/\s/g,''));if(b&&b.id!==p.id)setBoss(p,b.id,'取込')});
+  concNm.forEach((cn,p)=>{const d=byName.get(cn);if(d)p.concurrent=d.id});
   D.isSample=false;dirty();render();toast(`${added}名を取り込みました`);
 }
 
@@ -1285,6 +1292,17 @@ function parseAIJson(t){
   return null;
 }
 
+/* 氏名の突合：完全一致で見つからないときは苗字で探す（苗字が一意のときだけ）。
+   組織図と検査結果で名前の表記が違う場合の取りこぼしを防ぐ */
+function sei(n){return String(n||'').replace(/[\s\u3000]+/g,' ').trim().split(' ')[0]}
+function aptFind(map,name){
+  const exact=map.get(nkey(name));
+  if(exact)return {hit:exact,by:'氏名'};
+  const s=nkey(sei(name));if(!s)return null;
+  const cand=[];map.forEach((v,k)=>{if(nkey(sei(v.name))===s)cand.push(v)});
+  return cand.length===1?{hit:cand[0],by:'苗字'}:null;
+}
+
 /* 体調・メンタルに関わる記述は配置の判断材料にしないため、AIに渡す前に取り除く
    （アプリ画面では従来どおり表示される） */
 const CONS_NG=/ストレスに弱い|疲れやすい|マインドが不安定|自信を無くしている/;
@@ -1308,7 +1326,8 @@ function orgPlanPayload(){
     if(sens){
       const srv=(MS.on&&p.empId)?milmeLatest(p.empId):null;
       const sm=srv&&srv.metrics?srv.metrics:null;
-      const m=sm?{jobs:sm.jobs||{},pros:sm.pros||'',cons:sm.cons||'',basic:sm.basic,procMax:sm.proc_max}:mm.get(nkey(p.name));
+      const lm=sm?null:aptFind(mm,p.name);
+      const m=sm?{jobs:sm.jobs||{},pros:sm.pros||'',cons:sm.cons||'',basic:sm.basic,procMax:sm.proc_max}:(lm&&lm.hit);
       if(m){
         if(m.jobs&&Object.keys(m.jobs).length)r.適職診断=m.jobs;
         if(m.pros)r.長所=m.pros;
@@ -1317,7 +1336,7 @@ function orgPlanPayload(){
         if(m.basic!=null)r.基礎点=m.basic;
         if(m.procMax!=null)r.応用処理数=m.procMax;
       }
-      const k=mp.get(nkey(p.name));
+      const km=aptFind(mp,p.name);const k=km&&km.hit;
       if(k){
         if(k.fit&&Object.keys(k.fit).length)r.職務適性=k.fit;
         if(k.role)r.最適役割=k.role;
