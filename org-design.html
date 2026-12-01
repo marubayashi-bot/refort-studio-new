@@ -423,10 +423,17 @@ const SPAN_LIMIT=8;
 
 /* ========== 状態 ========== */
 /* ========== バージョンと更新履歴 ========== */
-const APP_VERSION='ver.2026.10.18a';
+const APP_VERSION='ver.2026.12.01a';
 const SEEN_KEY='orgdesign_seen_version';
 /* 新しいものを上に。[版, 日付, [変更点...]] */
 const CHANGELOG=[
+  ['ver.2026.12.01a','2026/12/01',[
+    '【未来組織計画】に「AIに理想の組織案を作ってもらう」を追加しました。現在の組織と社員の適性をもとにAIが組織案を作り、シナリオとして組織図に描きます。見比べて、納得できない配置はドラッグで直せます。正式組織は変わりません。',
+    '社員カードを開くと、AIがその配置にした理由が表示されます。',
+    'ミルメの取り込みで、適職診断14職種と人材診断の長所・短所も読み込むようになりました。AIが配置を考えるときの材料になります。',
+    'マルコポーロの面接シート（PDF）を読み込めるようにしました。職務適性・最適役割・仕事への動機・幹部候補に期待する要素をAIが読み取ります。「メンタル」兆候と自社評価の欄は読み取りません。',
+    'AIに送るのは社員番号で、氏名は送りません。機密メモも送りません。'
+  ]],
   ['ver.2026.10.18a','2026/10/18',[
     '社員情報（社員番号・氏名・所属・役職・直属上司・在籍・適用開始日）を、人材カルテと共通の「社員マスタ」で管理するようにしました。社員番号で対応付け、以後は変わらない共通社員IDで両アプリをつなぎます。氏名だけでは自動で紐付けません。',
     '「社員マスタ」タブを追加。社員番号の未登録・重複・氏名の食い違いを確認一覧に出し、確認してから連携します。',
@@ -480,7 +487,7 @@ const CHANGELOG=[
 ];
 let sb=null, mode='preview', me={email:'preview',name:'プレビュー',role:'admin'};
 let D=null;
-const V={scn:'official',tab:'chart',zoom:1,q:'',sel:null,aiText:''};
+const V={scn:'official',tab:'chart',zoom:1,q:'',sel:null,aiText:'',aiPlan:null};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=p=>(p||'x')+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -729,13 +736,13 @@ function aiText(j){
   for(const k of ['result','output','answer','message'])if(typeof j[k]==='string'&&j[k].trim())return j[k].trim();
   return '';
 }
-async function callAI(prompt,system){
-  const tries=[8000,16000];let last='';
+async function callAI(prompt,system,opts){
+  const tries=(opts&&opts.tries)||[8000,16000];let last='';
   for(const max of tries){
     let j;
     if(sb&&mode==='live'){
       const {data:{session}}=await sb.auth.getSession();
-      const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY,Authorization:'Bearer '+(session?.access_token||SB_KEY)},body:JSON.stringify({prompt,system,max_tokens:max})});
+      const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY,Authorization:'Bearer '+(session?.access_token||SB_KEY)},body:JSON.stringify(Object.assign({prompt,system,max_tokens:max},(opts&&opts.extra)||{}))});
       if(!r.ok)throw new Error('HTTP '+r.status);
       j=await r.json();
     }else{
@@ -778,14 +785,18 @@ async function importMilme(file){
     const hi=rows.findIndex(r=>r.some(c=>/受検者名|氏名/.test(String(c))));
     if(hi<0)throw new Error('「受検者名」の列が見つかりません');
     const H=rows[hi].map(h=>String(h).trim());const col=re=>H.findIndex(h=>re.test(h));
-    const ci={name:col(/受検者名|氏名/),kind:col(/^区分$/),basic:col(/【基礎】点数/),fail:col(/【応用】失敗平均/),fp:col(/【応用】FP率平均/)};
+    const ci={name:col(/受検者名|氏名/),kind:col(/^区分$/),basic:col(/【基礎】点数/),fail:col(/【応用】失敗平均/),fp:col(/【応用】FP率平均/),
+      pros:col(/【人材診断】長所/),cons:col(/【人材診断】短所/)};
+    const jobCols=H.map((h,i)=>{const m=h.match(/【適職診断】(.+)/);return m?{i,n:m[1]}:null}).filter(Boolean);
     const procCols=H.map((h,i)=>{const m=h.match(/【応用(\d)】処理数/);return m?{i,n:m[1]}:null}).filter(Boolean);
     const miss=[!(ci.basic>=0)&&'【基礎】点数',!procCols.length&&'【応用1〜3】処理数',!(ci.fail>=0)&&'【応用】失敗平均',!(ci.fp>=0)&&'【応用】FP率平均'].filter(Boolean);
     if(miss.length)throw new Error('列が見つかりません：'+miss.join('、'));
     const num=v=>{const x=parseFloat(String(v).replace(/,/g,''));return isFinite(x)?x:null};
     const out=rows.slice(hi+1).filter(r=>String(r[ci.name]||'').trim()).map(r=>{
       let best=null,which='';procCols.forEach(c=>{const v=num(r[c.i]);if(v!=null&&(best==null||v>best)){best=v;which='応用'+c.n}});
-      return {name:String(r[ci.name]).trim(),kind:ci.kind>=0?String(r[ci.kind]).trim():'',basic:num(r[ci.basic]),procMax:best,procWhich:which,fail:num(r[ci.fail]),fp:num(r[ci.fp])}});
+      const jobs={};jobCols.forEach(c=>{const v=String(r[c.i]||'').trim();if(v&&v!=='不合格')jobs[c.n]=v});
+      return {name:String(r[ci.name]).trim(),kind:ci.kind>=0?String(r[ci.kind]).trim():'',basic:num(r[ci.basic]),procMax:best,procWhich:which,fail:num(r[ci.fail]),fp:num(r[ci.fp]),
+        jobs,pros:ci.pros>=0?String(r[ci.pros]||'').trim():'',cons:ci.cons>=0?String(r[ci.cons]||'').trim():''}});
     if(!out.length)throw new Error('受検者のデータがありません');
     localStorage.setItem(MILME_KEY,JSON.stringify({file:file.name,at:new Date().toISOString(),rows:out}));
     const m=new Set(D.official.people.map(p=>nkey(p.name)));
@@ -860,6 +871,7 @@ function milmeDrawer(p){
 }
 document.addEventListener('change',e=>{
   if(e.target.id==='milmeFile'&&e.target.files[0]){importMilme(e.target.files[0]);return}
+  if(e.target.id==='marcoFile'&&e.target.files[0]){const f=e.target.files[0];e.target.value='';importMarco(f);return}
   const k=e.target.dataset?.mf;if(!k)return;
   if(k==='th'){const v=parseInt(e.target.value,10);MV.th=v>0?v:25}else MV[k]=e.target.checked;
   renderPane();
@@ -882,6 +894,11 @@ function renderDrawer(){
   const me2=MS.on&&isOfficial()?empOf(p):null;
   dr.innerHTML=`<header><b style="flex:1;font-size:17px">${esc(p.name)}</b>${me2?`<button class="btn sm pri" data-act="openKarte" data-id="${p.id}">人材カルテを開く</button>`:''}<button class="btn sm" data-act="closeDrawer">閉じる</button></header>
   <div class="body">
+    ${(()=>{const o2=org();const rz=!isOfficial()&&o2.ai&&o2.ai.reason&&o2.ai.reason[p.id];
+      if(!rz)return '';
+      const be=D.official.people.find(x=>x.id===p.id);
+      const moved=be&&be.deptId!==p.deptId;
+      return `<div class="dg info" style="margin-top:12px"><b>AIの提案理由${moved?`（${esc(deptName(be.deptId,D.official)||'未配置')} → ${esc(deptName(p.deptId,o2)||'未配置')}）`:'（現状のまま）'}</b><span>${esc(rz)}</span></div>`;})()}
     ${pend?`<div class="dg" style="margin-top:12px"><b>${esc(deptName(pend.to))}へ ${esc(pend.date)} 異動予定</b><span>${pend.status==='approved'?'承認済み。異動日に自動で反映されます':'異動予定タブで【承認】すると反映されます'}</span></div>`:''}
     ${MS.on&&isOfficial()?`<div class="mst">${me2?`社員番号 <b>${esc(me2.employee_no||'未登録')}</b>｜所属・上司の適用開始日 ${esc(me2.effective_from||'—')}｜社員マスタ更新 ${esc(String(me2.updated_at||'').slice(0,10))}`:'<b>社員マスタ未連携</b>（社員番号を設定すると、人材カルテとつながります）'}</div>`:''}
     ${karteBoxHTML(p)}
@@ -1203,6 +1220,222 @@ async function importTable(){
   });
   bossNm.forEach((bn,p)=>{const b=seen.get(bn)||o.people.find(x=>x.name.replace(/\s/g,'')===bn.replace(/\s/g,''));if(b&&b.id!==p.id)setBoss(p,b.id,'取込')});
   D.isSample=false;dirty();render();toast(`${added}名を取り込みました`);
+}
+
+
+/* =====================================================================
+   AI組織設計（理想の組織案）
+   ・入力：組織構造／社員の役職・役割・育成テーマ・キャリア希望
+   　　　　＋ミルメ（適職診断・長所短所・基礎点・応用処理数）
+   　　　　＋マルコポーロ（職務適性・最適役割・動機・幹部候補要素）
+   ・氏名は送らず社員IDで送り、戻った結果をこちら側で氏名に戻す
+   ・機密メモ・「メンタル」兆候は送らない
+   ・出力：シナリオ（組織図に描かれ、比較・修正・採用まで繋がる）
+   ===================================================================== */
+const MARCO_KEY='ecod_marco_v1';
+function marcoData(){if(!canMilme())return null;try{return JSON.parse(localStorage.getItem(MARCO_KEY)||'null')}catch(e){return null}}
+function marcoMap(){const d=marcoData();const m=new Map();(d?.rows||[]).forEach(r=>m.set(nkey(r.name),r));return m}
+
+const MARCO_SCHEMA=`[{"name":"氏名","fit":{"既存営業":65,"新規営業":52,"幹部":57,"開発":60,"CS":58,"生産管理":62},`
+ +`"role":"最適役割（デリバリー系／プランニング系のどちらが強いか）","social":"ソーシャルスタイル（ドライバー等）",`
+ +`"motive":["仕事への動機の上位2つ"],"exec":["幹部候補に期待する要素のうち数値が高い上位3つ"],"care":["注意すべき点の項目名"]}]`;
+
+async function importMarco(file){
+  if(!canMilme())return;
+  const t=toast('マルコポーロのPDFを読み取っています…しばらくお待ちください');
+  try{
+    const buf=await file.arrayBuffer();
+    let bin='';const u8=new Uint8Array(buf);const CH=0x8000;
+    for(let i=0;i<u8.length;i+=CH)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+CH));
+    const b64=btoa(bin);
+    const system='あなたは適性検査シートの読み取り係です。指示されたJSONだけを返します。前後に説明文やMarkdownの記号は付けません。';
+    const prompt='添付は適性検査マルコポーロの「面接シート（簡易版）」です。受検者1名につき1ページあります。'
+      +'各ページから次の項目を読み取り、JSONの配列だけを返してください。\n'
+      +'・氏名\n・職務適性（期待人財モデル）の各系統の「自社基準」ではなく被検者本人のスコア（既存営業／新規営業／幹部／開発／CS／生産管理）\n'
+      +'・「最適役割」特性がデリバリー系とプランニング系のどちらに寄っているか\n・ソーシャルスタイル（最も強いもの）\n'
+      +'・仕事への動機のうち数値が高い上位2つ\n・「幹部候補に期待する要素」のうち数値が高い上位3つの項目名\n・「注意すべき点」の項目名\n'
+      +'「メンタル」兆候・自社評価・結果の信憑性の欄は読み取らないでください。\n'
+      +'形式：'+MARCO_SCHEMA;
+    const raw=await callAI(prompt,system,{tries:[16000],extra:{documents:[{type:'base64',media_type:'application/pdf',data:b64,name:file.name}]}});
+    const rows=parseAIJson(raw);
+    if(!Array.isArray(rows)||!rows.length)throw new Error('読み取り結果が空でした');
+    const clean=rows.filter(r=>r&&r.name).map(r=>({name:String(r.name).trim(),fit:r.fit||{},role:r.role||'',social:r.social||'',
+      motive:[].concat(r.motive||[]).slice(0,2),exec:[].concat(r.exec||[]).slice(0,3),care:[].concat(r.care||[]).slice(0,3)}));
+    localStorage.setItem(MARCO_KEY,JSON.stringify({file:file.name,at:new Date().toISOString(),rows:clean}));
+    const known=new Set(D.official.people.map(p=>nkey(p.name)));
+    toast(`${clean.length}名を読み取りました（組織図と一致 ${clean.filter(r=>known.has(nkey(r.name))).length}名）`);
+  }catch(e){toast('読み取れませんでした：'+e.message)}
+  render();
+}
+
+/* AIの返答からJSONだけを取り出す */
+function parseAIJson(t){
+  if(!t)return null;
+  let x=String(t).trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim();
+  try{return JSON.parse(x)}catch(e){}
+  const a=x.indexOf('['),b=x.lastIndexOf(']'),c=x.indexOf('{'),d=x.lastIndexOf('}');
+  const cands=[];
+  if(a>=0&&b>a)cands.push(x.slice(a,b+1));
+  if(c>=0&&d>c)cands.push(x.slice(c,d+1));
+  for(const y of cands){try{return JSON.parse(y)}catch(e){}}
+  return null;
+}
+
+/* 体調・メンタルに関わる記述は配置の判断材料にしないため、AIに渡す前に取り除く
+   （アプリ画面では従来どおり表示される） */
+const CONS_NG=/ストレスに弱い|疲れやすい|マインドが不安定|自信を無くしている/;
+function cleanCons(t){return String(t||'').split('／').map(x=>x.trim()).filter(x=>x&&!CONS_NG.test(x)).join('／')}
+
+/* AIに渡すデータを組み立てる（氏名は含めない） */
+function orgPlanPayload(){
+  const o=D.official,mm=milmeMap(),mp=marcoMap(),sens=canMilme();
+  const depts=o.depts.map(d=>({id:d.id,name:d.name,parent:d.parentId||null,
+    長:(o.people.find(p=>p.deptId===d.id&&p.isHead&&isActive(p))||{}).id||null,
+    在籍:o.people.filter(p=>p.deptId===d.id&&isActive(p)).length}));
+  const people=o.people.filter(p=>isActive(p)||p.status==='採用予定').map(p=>{
+    const r={id:p.id,所属:p.deptId||null,役職:p.title,部門長:!!p.isHead,状況:p.status};
+    if(p.roleName)r.役割=p.roleName;
+    if(p.joined)r.入社=p.joined;
+    if(p.concurrent)r.兼務=p.concurrent;
+    if((p.tags||[]).length)r.タグ=p.tags;
+    if(p.skills)r.スキル=p.skills;
+    if(p.growth)r.育成テーマ=p.growth;
+    if(p.career)r.キャリア希望=p.career;
+    if(sens){
+      const m=mm.get(nkey(p.name));
+      if(m){
+        if(m.jobs&&Object.keys(m.jobs).length)r.適職診断=m.jobs;
+        if(m.pros)r.長所=m.pros;
+        const cons=cleanCons(m.cons);
+        if(cons)r.注意点=cons;
+        if(m.basic!=null)r.基礎点=m.basic;
+        if(m.procMax!=null)r.応用処理数=m.procMax;
+      }
+      const k=mp.get(nkey(p.name));
+      if(k){
+        if(k.fit&&Object.keys(k.fit).length)r.職務適性=k.fit;
+        if(k.role)r.最適役割=k.role;
+        if(k.social)r.対人スタイル=k.social;
+        if((k.motive||[]).length)r.動機=k.motive;
+        if((k.exec||[]).length)r.幹部候補要素=k.exec;
+      }
+    }
+    return r;
+  });
+  return {depts,people};
+}
+
+async function runOrgPlan(){
+  if(!canEdit())return;
+  const r=await modal({title:'AIに理想の組織案を作ってもらう',body:`
+    <p class="note" style="margin:0 0 10px">現在の組織と社員の適性をもとに、AIが組織案を1つ作ります。
+    できた案はシナリオとして組織図に描かれ、見比べて直すことができます。正式組織はこの操作では変わりません。</p>
+    <label>案の名前<input name="name" value="AI提案 ${today()}"></label>
+    <label>対象時期<input name="when" placeholder="例：2027年4月"></label>
+    <label>目標人数（任意）<input name="target" type="number" min="0"></label>
+    <label>重視すること（自由記入）<textarea name="focus" style="min-height:76px" placeholder="例：ReFortの受注を伸ばす。部門長の管理人数を7名以内に収める。次世代幹部を育てる配置にする。"></textarea></label>
+    <div class="dg info" style="margin-top:10px"><b>AIに渡すもの</b><span>部署構成・人数・役職・役割・育成テーマ・キャリア希望${canMilme()?'、ミルメの適職診断と長所短所、マルコポーロの職務適性':''}。氏名は送らず社員番号で送ります。機密メモとメンタルの欄は送りません。</span></div>`,
+    actions:[{label:'やめる',key:null},{label:'作ってもらう',key:'ok',kind:'pri',validate:m=>!!m.querySelector('[name=name]').value.trim()}]});
+  if(!r.key)return;
+  V.aiPlan={state:'run',msg:'AIが組織案を作っています…（30秒ほどかかります）'};renderPane();
+  try{
+    const pay=orgPlanPayload();
+    const system='あなたは再生可能エネルギー企業「株式会社アースコム」の組織設計アドバイザーです。'
+      +'識学の考え方（責任と権限の明確化、1人の部下に上司は1人、部門長の結果責任）を前提に組織案を作ります。'
+      +'適性検査の結果は「向き不向きの参考」であり、人の優劣や評価ではありません。'
+      +'降格・解雇・排除にあたる提案はしません。指示されたJSONだけを返し、前後に説明文やMarkdownの記号は付けません。';
+    const prompt=`現在の組織と社員データをもとに、理想の組織案を1つ作ってください。
+
+【前提】
+・社員はidで示します。氏名はありません。回答もidで返してください。
+・部署は既存のidをそのまま使い、新設する場合だけ "new1" のような新しいidを付けてください。
+・全員をどこかの部署に配置してください。退職させる案・役職を下げる案は作らないでください。
+・1人の部門長が直接見る人数は7名以内を目安にしてください。
+・適性は参考情報です。本人の育成テーマ・キャリア希望も踏まえてください。
+${r.form.when?`・対象時期：${r.form.when}`:''}
+${r.form.target?`・目標人数：${r.form.target}名`:''}
+${r.form.focus?`・重視すること：${r.form.focus}`:''}
+
+【返すJSON】
+{"summary":"この組織案の狙いを3行以内で","
+depts":[{"id":"既存idまたはnew1","name":"部署名","parent":"上位部署のid（最上位はnull）"}],
+"assign":[{"pid":"社員id","dept":"配置する部署id","isHead":true/false,"reason":"なぜこの配置なのか（1〜2行）"}],
+"risks":["この案の弱点・注意点（最大4つ）"],
+"steps":{"now":["今期にできること（最大3つ）"],"next":["来期以降（最大3つ）"]}}
+
+【現在の組織】
+${JSON.stringify(pay)}`;
+    const raw=await callAI(prompt,system,{tries:[16000]});
+    const j=parseAIJson(raw);
+    if(!j||!j.assign)throw new Error('組織案の形で受け取れませんでした');
+    const sc=buildAiScenario(j,r.form);
+    D.scenarios.push(sc);V.scn=sc.id;V.aiPlan=null;dirty();
+    toast('AIの組織案をシナリオとして作りました');render();
+  }catch(e){
+    V.aiPlan={state:'err',msg:'組織案を作れませんでした（'+e.message+'）。もう一度お試しください。'};renderPane();
+  }
+}
+
+function buildAiScenario(j,form){
+  const base=JSON.parse(JSON.stringify({depts:D.official.depts,people:D.official.people}));
+  const sc={id:uid('s'),name:(form&&form.name||'AI提案 '+today()).trim(),when:(form&&form.when)||'',target:+(form&&form.target)||0,
+    kind:'AI提案',from:'',to:'',owner:me.name||'',unitCost:0,costNote:'',plans:{},...base,
+    ai:{summary:j.summary||'',risks:[].concat(j.risks||[]),steps:j.steps||null,reason:{},focus:(form&&form.focus)||'',at:new Date().toISOString()}};
+  const map={};
+  (j.depts||[]).forEach(d=>{
+    if(!d||!d.name)return;
+    let cur=sc.depts.find(x=>x.id===d.id)||sc.depts.find(x=>nkey(x.name)===nkey(d.name));
+    if(!cur){cur={id:uid('d'),name:String(d.name),parentId:null,hue:sc.depts.length%8};sc.depts.push(cur)}
+    else if(d.name)cur.name=String(d.name);
+    map[d.id]=cur.id;
+  });
+  (j.depts||[]).forEach(d=>{const cur=sc.depts.find(x=>x.id===map[d.id]);if(!cur)return;
+    const pid=d.parent==null?null:(map[d.parent]||d.parent);
+    cur.parentId=(pid&&sc.depts.some(x=>x.id===pid))?pid:null});
+  // 自分自身が親になる／循環する指定を打ち消す
+  sc.depts.forEach(d=>{let g=d,n=0;while(g&&g.parentId&&n++<50){if(g.parentId===d.id){d.parentId=null;break}g=sc.depts.find(x=>x.id===g.parentId)}});
+  const heads={};
+  (j.assign||[]).forEach(a=>{
+    if(!a||!a.pid)return;
+    const p=sc.people.find(x=>x.id===a.pid);if(!p)return;
+    const did=a.dept==null?null:(map[a.dept]||a.dept);
+    if(did&&sc.depts.some(x=>x.id===did))p.deptId=did;
+    if(a.isHead===true&&p.deptId){if(!heads[p.deptId]){heads[p.deptId]=p.id;p.isHead=true}else p.isHead=false}
+    else if(a.isHead===false)p.isHead=false;
+    if(a.reason)sc.ai.reason[p.id]=String(a.reason);
+  });
+  return sc;
+}
+
+function aiPlanBox(){
+  const st=V.aiPlan;
+  if(st)return `<div class="dg ${st.state==='err'?'':'info'}" style="margin:12px 0"><b>${st.state==='err'?'⚠ ':''}${esc(st.msg)}</b></div>`;
+  return '';
+}
+function aiPlanPanel(){
+  if(!canEdit())return '';
+  const mm=milmeData(),mp=marcoData();
+  const sc=isOfficial()?null:org();
+  const a=sc&&sc.ai;
+  return `<h3 style="margin-top:26px">AIに理想の組織案を作ってもらう</h3>
+  <p class="lead">現在の組織と社員の適性をもとに、AIが組織案を作ります。できた案はシナリオとして組織図に描かれ、見比べて直せます。正式組織は変わりません。</p>
+  ${canMilme()?`<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">
+    <span class="note">適性データ：ミルメ ${mm?`<b>${mm.rows.length}名</b>（${esc(mm.file)}）`:'<b>未取込</b>'}　／　マルコポーロ ${mp?`<b>${mp.rows.length}名</b>（${esc(mp.file)}）`:'<b>未取込</b>'}</span>
+    <label class="btn sm" style="cursor:pointer">マルコポーロのPDFを読み込む<input type="file" id="marcoFile" accept=".pdf" hidden></label>
+    ${mp?'<button class="btn sm del" data-act="marcoDel">この端末から削除</button>':''}
+  </div>`:'<p class="note">適性データ（ミルメ・マルコポーロ）は社長・副社長のみ利用できます。組織構造と役割の情報だけで案を作ります。</p>'}
+  <div class="row" style="margin-bottom:10px"><button class="btn sun" data-act="aiPlan">AIに理想の組織案を作ってもらう</button>
+    <span class="note">氏名は送りません（社員番号で送り、戻ってから氏名に戻します）。機密メモとメンタルの欄は送りません。</span></div>
+  ${aiPlanBox()}
+  ${a?`<div class="sheet" style="padding:0;box-shadow:none;max-width:none">
+    <div class="dg" style="margin-bottom:10px"><b>この案の狙い</b><span>${esc(a.summary||'—')}</span></div>
+    ${a.focus?`<div class="note" style="margin-bottom:8px">重視したこと：${esc(a.focus)}</div>`:''}
+    ${(a.risks||[]).length?`<div class="dg" style="margin-bottom:10px"><b>⚠ この案の弱点・注意点</b><span>${a.risks.map(x=>'・'+esc(x)).join('<br>')}</span></div>`:''}
+    ${a.steps?`<div class="row" style="gap:12px;align-items:flex-start;flex-wrap:wrap">
+      <div class="dg info" style="flex:1;min-width:260px"><b>今期にできること</b><span>${[].concat(a.steps.now||[]).map(x=>'・'+esc(x)).join('<br>')||'—'}</span></div>
+      <div class="dg info" style="flex:1;min-width:260px"><b>来期以降</b><span>${[].concat(a.steps.next||[]).map(x=>'・'+esc(x)).join('<br>')||'—'}</span></div></div>`:''}
+    <p class="note" style="margin-top:10px">配置の理由は、組織図で社員カードを開くと見られます。納得できない配置はドラッグで直してください。</p>
+  </div>`:''}`;
 }
 
 /* ========== シナリオ ========== */
@@ -2177,7 +2410,7 @@ function planView(){
       <td>${c.cost==null?'<span class="note">単価未設定</span>':`<b>${c.cost.toLocaleString()}万円</b><div class="note">＝採用 ${c.hire}名 × ${c.unit.toLocaleString()}万円</div>`}</td><td>${esc(sc.owner||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="nodata">シナリオがありません。ヘッダーの【＋シナリオ】で「現状維持案」「社内異動案」「採用追加案」を作ると比較できます。</div>';
   const head=`<div class="sheet" style="max-width:1260px"><h2>未来組織計画</h2><p class="lead">シナリオごとに、部署の目標・想定業務量・必要な役割と人数を入れ、現在の人数との差と、採用・異動・育成で補う計画を比べます。人件費は「採用人数 × 1人あたり想定年間人件費」の概算で、前提はシナリオごとに表示します。<b>診断結果から売上を予測することはしません。</b></p>
     <h3>シナリオの比較</h3>${cmpHTML}`;
-  if(isOfficial())return head+`<p class="note" style="margin-top:12px">個別の計画を入力するには、ヘッダーで対象のシナリオを選んでください。</p></div>`;
+  if(isOfficial())return head+aiPlanPanel()+`<p class="note" style="margin-top:12px">個別の計画を入力するには、ヘッダーで対象のシナリオを選んでください。</p></div>`;
   const sc=org();const c=scenarioCalc(sc);const ro=canEdit()?'':'disabled';
   return head+`<h3 style="margin-top:22px">シナリオ「${esc(sc.name)}」の計画</h3>
     <div class="row note">種別：<b>${esc(sc.kind||'未設定')}</b>　対象期間：<b>${esc([sc.from,sc.to].filter(Boolean).join('〜')||sc.when||'未設定')}</b>　責任者：<b>${esc(sc.owner||'未設定')}</b>　${canEdit()?'<button class="btn sm" data-act="scnEdit">シナリオの設定</button>':''}</div>
@@ -2191,7 +2424,8 @@ function planView(){
       ${['hire','move','develop'].map(k=>`<td><input type="number" min="0" data-plan="${r.d.id}" data-k="${k}" value="${+r.pl[k]||0}" ${ro} style="width:56px"></td>`).join('')}
       <td class="n">${r.need?r.rest:'—'}</td><td><input data-plan="${r.d.id}" data-k="owner" value="${esc(r.pl.owner||'')}" ${ro} style="width:90px"></td></tr>`).join('')}
     <tr style="background:#F3F7FB"><td><b>合計</b></td><td></td><td></td><td></td><td class="n"><b>${c.need}</b></td><td class="n">${c.cur}</td><td class="n"><b>${c.gap>0?'+':''}${c.gap}</b></td><td class="n">${c.hire}</td><td class="n">${c.move}</td><td class="n">${c.dev}</td><td class="n">${c.rest}</td><td></td></tr></tbody></table></div>
-    <p class="note">「現在」は正式組織の在籍・休職の人数です。シナリオ内でカードを動かしても、正式組織の所属は変わりません。</p></div>`;
+    <p class="note">「現在」は正式組織の在籍・休職の人数です。シナリオ内でカードを動かしても、正式組織の所属は変わりません。</p>
+    ${aiPlanPanel()}</div>`;
 }
 document.addEventListener('change',e=>{const did=e.target.dataset?.plan;if(!did||isOfficial()||!canEdit())return;const pl=planOf(org(),did);const k=e.target.dataset.k;
   pl[k]=['hire','move','develop'].includes(k)?Math.max(0,parseInt(e.target.value,10)||0):e.target.value;dirty();renderPane()});
@@ -2427,6 +2661,9 @@ document.addEventListener('click',async e=>{
       const r=await modal({title:'社員を削除',body:`<div>${esc(p.name)}さんを組織から削除します。異動履歴は残ります。</div>${subs.length?`<div class="bwarn"><b>直属の部下が${subs.length}名います。</b><br>${subs.map(x=>esc(x.name)).join('、')}<br>削除すると、この${subs.length}名の直属上司は「未設定」になります（上司変更履歴に記録）。</div>`:''}`,actions:[{label:'やめる',key:null},{label:'削除する',key:'ok',kind:'del'}]});
       if(r.key){const o=org();subs.forEach(x=>setBoss(x,null,`上司（${p.name}）の削除により解除`));
         o.people=o.people.filter(x=>x.id!==p.id);D.pending=D.pending.filter(x=>x.personId!==p.id);closeDrawer();dirty();render()}break}
+    case 'aiPlan':runOrgPlan();break;
+    case 'marcoDel':{const r=await modal({title:'マルコポーロのデータを削除',body:'<div>この端末に保存しているマルコポーロの読み取り結果を削除します。PDFファイル自体は消えません。</div>',actions:[{label:'やめる',key:null},{label:'削除する',key:'ok',kind:'del'}]});
+      if(r.key){try{localStorage.removeItem(MARCO_KEY)}catch(e){}render();toast('削除しました')}break}
     case 'milmeDel':{const r=await modal({title:'ミルメのデータを削除',body:'<div>この端末に保存しているミルメのデータを削除します。Excelファイル自体は消えません。</div>',actions:[{label:'やめる',key:null},{label:'削除する',key:'ok',kind:'del'}]});
       if(r.key){try{localStorage.removeItem(MILME_KEY)}catch(e){}render();toast('削除しました')}break}
     case 'openPerson':{if(person(id)){V.sel=id;renderDrawer();$('#drawer').scrollTop=0;const b=$('#drawer .body');if(b)b.scrollTop=0}break}
