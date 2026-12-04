@@ -1155,6 +1155,11 @@ table.st tr.hl td.lbl{color:#b9770e}
   #allRoot .sheet:last-child{page-break-after:auto!important;break-after:auto!important}
   #allRoot .sheet:last-child{page-break-after:auto;break-after:auto}
 }
+@media print{
+  /* 1枚＝1ページに固定（はみ出す場合は印刷前に自動縮小済み）。端数で白紙が出ないよう用紙よりわずかに小さく */
+  .sheet.pfit:not(.portrait):not(.pzoom){height:208mm!important;min-height:0!important;overflow:hidden!important}
+  .sheet.pfit.pzoom{overflow:hidden!important}
+}
 /* ===== LEDGER (台帳) ===== */
 .led-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:12px}
 .led-kpi{border-radius:10px;padding:13px 15px;color:#fff}
@@ -7249,9 +7254,12 @@ function closeAll(){ $('#allOverlay').classList.remove('show'); $('#allRoot').in
    ▼更新のしかた：APP_VERSION を上げて、CHANGELOG の先頭に1行足すだけ。
      ヘッダーのバージョン表示・更新履歴・「新着」印はすべて自動で反映されます。
    ======================================================== */
-const APP_VERSION = '2026.12.04';
+const APP_VERSION = '2026.12.04b';
 
 const CHANGELOG = [
+  ['2026.12.04b', [
+    '<b>印刷・PDF化で白紙（余白だけ）のページが出る不具合を修正しました。</b>1枚に収まらないページ（卒FIT後比較など）は、印刷の直前に自動で少し縮小して1枚に収めます。印刷が終わると画面は元に戻ります',
+  ]],
   ['2026.12.04', [
     '役員会説明パック：要約の「シナリオ」の表記を「基本」から「±0%」に変更。工程に「発電停止 約○日」と「天候や工程・申請状況により、時期がずれる可能性があります」を追記',
     '要約の「ご判断事項」は役員会の日付を入れず、お客様が書き込める空欄に変更',
@@ -7800,7 +7808,7 @@ $('#fileExcelCur').onchange=e=>{if(e.target.files[0])importExcelCur(e.target.fil
 $('#mCancel').onclick=()=>$('#modal').classList.remove('show');
 $('#modal').onclick=e=>{if(e.target.id==='modal')$('#modal').classList.remove('show');};
 $('#shClose').onclick=closeSheet;
-$('#shPrint').onclick=()=>{applyPageSize('#printRoot');window.print();};
+$('#shPrint').onclick=()=>{applyPageSize('#printRoot');fitSheetsForPrint();window.print();};
 $('#riskClose').onclick=closeRisk;
 $('#riskPrint').onclick=()=>{try{const w=$('#riskFrame').contentWindow;w.focus();w.print();}catch(e){window.print();}};
 $('#allClose').onclick=closeAll;
@@ -7835,8 +7843,45 @@ function applyPageSize(rootSel){
     +' .sheet:last-child{page-break-after:auto!important;break-after:auto!important}'
     +' .sheet:only-child{page-break-after:avoid!important;break-after:avoid!important}}';
 }
+/* 印刷・PDF化の前に、1枚に収まらないシートだけを縮小して1枚に収める（2026.12.04）。
+   画面では高さが自由に伸びるため、用紙（A4ヨコ約210mm／タテ約297mm）を超えた分が次の紙に送られ、
+   ほぼ白紙のページが出ていた。印刷後は元に戻す */
+const MM=96/25.4;
+function fitSheetsForPrint(){
+  unfitSheets();
+  document.querySelectorAll('#allRoot .sheet, #printRoot .sheet').forEach(el=>{
+    if(!el.offsetParent && getComputedStyle(el).display==='none') return;
+    const port=el.classList.contains('portrait');
+    const pageH=(port?294:208)*MM, pageW=(port?210:297)*MM;
+    const keepH=el.style.height, keepMin=el.style.minHeight;
+    el.style.height='auto'; el.style.minHeight='0';
+    let h=el.scrollHeight;
+    el.style.height=keepH; el.style.minHeight=keepMin;
+    if(h<=pageH+1) { el.classList.add('pfit'); return; }
+    /* 縮小すると横幅に余裕が出て高さが少し減るので、2回まで詰め直す */
+    let z=pageH/h;
+    for(let i=0;i<2;i++){
+      el.style.width=(pageW/z)+'px'; el.style.height='auto'; el.style.minHeight='0';
+      h=el.scrollHeight; z=Math.min(1,pageH/h*0.995);
+    }
+    el.style.width=(pageW/z)+'px';
+    el.style.height=(pageH/z)+'px';
+    el.style.minHeight='0';
+    el.style.zoom=z;
+    el.classList.add('pfit','pzoom');
+  });
+}
+function unfitSheets(){
+  document.querySelectorAll('.sheet.pfit').forEach(el=>{
+    if(el.classList.contains('pzoom')){ el.style.zoom=''; el.style.width=''; el.style.height=''; el.style.minHeight=''; }
+    el.classList.remove('pfit','pzoom');
+  });
+}
+window.addEventListener('beforeprint',fitSheetsForPrint);
+window.addEventListener('afterprint',unfitSheets);
 function printAllSheets(){
   applyPageSize('#allRoot');
+  fitSheetsForPrint();
   const keep=document.title;
   document.title=allFileNameAud(allCurDeal);
   const restore=()=>{document.title=keep;window.removeEventListener('afterprint',restore);};
