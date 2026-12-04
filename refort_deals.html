@@ -701,6 +701,8 @@ table.st tr.hl td{background:#fff6e8}
 .bd-tbl.bd-scn td b{font-size:16px;color:#0d2340}
 .bd-tbl td small{display:block;font-size:10px;color:#6a7787}
 .bd-tbl small.ng,.bd-tbl b.ng{color:#c0392b}
+.bd-write{display:inline-block;min-width:150px;border-bottom:1px solid #0d2340;padding:0 4px;font-weight:700}
+.bd-risk p.v small{font-size:10.5px;color:#6a7787}
 .bd-video{display:flex;gap:16px;align-items:center;border:1.5px solid #c8a24a;border-radius:10px;padding:12px 16px;background:#fffaf0;text-decoration:none;color:#0d2340;max-width:620px}
 .bd-video.wide{max-width:none}
 .bd-video .qr{width:96px;height:96px;flex:none;background:#fff}
@@ -6956,7 +6958,7 @@ function bdScn(deal){
   const down=Math.max(0,Math.min(90,bdNum(B.down,10))), up=Math.max(0,Math.min(200,bdNum(B.up,10)));
   const k=(B.scn==='down'||B.scn==='up')? B.scn : 'base';
   const f=k==='down'? 1-down/100 : k==='up'? 1+up/100 : 1;
-  const label=k==='down'? `下振れ −${down}%` : k==='up'? `上振れ ＋${up}%` : '基本';
+  const label=k==='down'? `下振れ −${down}%` : k==='up'? `上振れ ＋${up}%` : '±0%';
   return {k,f,down,up,label};
 }
 
@@ -7009,7 +7011,7 @@ function bdData(deal){
   const mk=(k,f,label)=>{ const g=gdData(bdDeal(deal,f));
     return {k,f,label,pay:g.s.payback,irrFit:g.irrFit,irr20:g.irr20,netFit:g.netFit,net20:g.net20,
       inc1:g.up1,gen:g.d.rfGenAfter,rate:g.d.rfGenRate,incFit:(g.s.rows.売電収益増加||[]).slice(0,g.fitY).reduce((a,b)=>a+(b||0),0)}; };
-  const scns=[mk('down',1-SC.down/100,'下振れ −'+SC.down+'%'),mk('base',1,'基本'),mk('up',1+SC.up/100,'上振れ ＋'+SC.up+'%')];
+  const scns=[mk('down',1-SC.down/100,'下振れ −'+SC.down+'%'),mk('base',1,'±0%'),mk('up',1+SC.up/100,'上振れ ＋'+SC.up+'%')];
   const today0=derive(Object.assign({},deal.inputs||{},{handoverDate:''}));
   const retire=(s.rows.除却損||[]).reduce((a,b)=>a+(b||0),0);
   const video=bdOn(B.video,true), hvStruct=bdOn(B.hvStruct,isHV(deal)), hvGuar=bdOn(B.hvGuar,isHV(deal)), guarPct=bdNum(B.guarPct,30);
@@ -7043,11 +7045,11 @@ function sheetBdSum(deal,X){
   const rows=[
     ['なぜ今か',`発電量は改善後に年 ${gdKwh(d.gen)} → ${gdKwh(d.rfGenAfter)}（+${X.rate}）。FIT残${X.fitY}年のうちに回収でき、回収後の${X.afterFit!=null?X.afterFit.toFixed(1):'—'}年分は利益になります（01）`],
     ['シナリオ',`本資料は「<b>${esc(X.SC.label)}</b>」で試算。増収が${X.SC.down}%少ない場合の回収は${bdYr(X.sDown.pay)}、${X.SC.up}%多い場合は${bdYr(X.scns[2].pay)}です（02）`],
-    ['工程（仮）',`申請・受理 約${X.S.applyM}か月 → 着工 ${bdYM(X.S.startD)} → 工期 約${X.S.workM}か月（発電停止 ${X.S.stop||'—'}日）→ 売電再開 ${bdYM(X.S.gridD)}。期間は案件ごとに異なります（03）`],
-    ['主なリスク',`出力制御・工事中の停止・故障や災害への手当ては05でご説明します`],
+    ['工程（仮）',`申請・受理 約${X.S.applyM}か月 → 着工 ${bdYM(X.S.startD)} → 工期 約${X.S.workM}か月（発電停止 約${X.S.stop||'—'}日）→ 売電再開 ${bdYM(X.S.gridD)}。期間は案件ごとに異なります（03）。天候や工程・申請状況により、時期がずれる可能性があります`],
+    ['主なリスク',`出力制御・工事中の停止・故障や災害への手当ては「05 リスクと対策」でご説明します`],
     strong.length?['当社の強み',strong.join('／')+'（06）']:null,
     ['税の扱い','金額・利回りはすべて税引前です。除却損などの税の効果は試算に含めず、貴社顧問税理士のご確認を前提とします'],
-    ['ご判断事項',`総合改善工事（ReFort）のご発注可否を、${B.meet?esc(bdDate(B.meet)):bdBlank}の役員会でご判断いただきたく存じます`],
+    ['ご判断事項',`総合改善工事（ReFort）のご発注可否を、<span class="bd-write">　　　　年　　月　　日</span>の役員会でご判断いただきたく存じます`],
   ].filter(Boolean);
   const tbl=`<table class="bd-tbl"><tbody>${rows.map(r=>`<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
   return bdPage(deal,X,'役員会ご説明資料｜1ページ要約',
@@ -7116,33 +7118,30 @@ function sheetBdBasis(deal,X){
     ['月別の配分','NEDO日射量データベース（MONSOLA）の月別日射量の比率'],
     ['金額','売電収入は税込。回収年数・IRR・純利益は税引前'],
   ];
-  const near=(X.near||[]).map(c=>`<tr><td>事例${esc(c[0])}</td><td>${(+c[1]).toFixed(2)} MW</td><td><b>${esc(c[2])}%</b></td></tr>`).join('');
   return bdPage(deal,X,'04 数字の根拠',
     `<div class="bd-lead">試算は、貴社発電所の実績値と、当社がこれまでに工事した発電所の改善実績にもとづいています</div>
     <div class="bd-2col">
       <div><div class="sh-sec">試算の前提</div><table class="bd-tbl"><tbody>${prem.map(r=>`<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join('')}</tbody></table></div>
       <div><div class="sh-sec">当社の施工実績</div>
         <div class="bd-stats"><div><span>累計施工実績</span><b>500MW</b></div><div><span>改善実績</span><b>135%〜246%</b></div><div><span>平均改善率</span><b>140%超</b></div></div>
-        ${near?`<div class="sh-sec">規模の近い事例</div><table class="bd-tbl c3"><thead><tr><th>事例</th><th>規模</th><th>改善率</th></tr></thead><tbody>${near}</tbody></table>`:''}
-        <div class="bd-note">※ 改善率は発電所の状態で変わります。事例の値は、本件の改善をお約束するものではありません。</div>
       </div>
     </div>`);
 }
 function sheetBdRisk(deal,X){
   const {B,I,S}=X;
   const mainRF=n(I.mainRF), insRF=n(I.insRF);
-  const risk=(no,h,a,v)=>`<div class="bd-risk"><div class="bd-no r">${no}</div><div><h3>${h}</h3><p><b>手当て：</b>${a}</p><p class="v">${v}</p></div></div>`;
+  const risk=(no,h,a,v)=>`<div class="bd-risk"><div class="bd-no r">${no}</div><div><h3>${h}</h3><p>${a}</p><p class="v">${v}</p></div></div>`;
   return bdPage(deal,X,'05 リスクと対策',
     `<div class="bd-lead">想定を下回った場合でも回収できるかを、先にお示しします</div>
     <div class="bd-risks">
       ${risk(1,'発電量が想定に届かない','実績値をもとに試算し、定期的な発電量レポートで想定との差をご報告します'+(X.hvGuar?`。<b>発電量保証 ${X.guarPct}%（対前年比）</b>をお付けします`:''),
         `増収が想定より<b>${X.SC.down}%少ない</b>場合でも、回収は<b>${bdYr(X.sDown.pay)}</b>、FIT期間の純利益は<b>${bdMan(X.sDown.netFit)}</b>（02）`)}
-      ${risk(2,'出力制御','蓄電池の併設・FIP転換を選択肢としてご用意します',
+      ${risk(2,'出力制御','FIP転換を選択肢としてご提案可能です',
         `出力制御などで増収が<b>5%減った</b>場合の回収は<b>${bdYr(X.s95.pb)}</b>（本試算は出力制御の影響を含みません）`)}
-      ${risk(3,'工事中の発電停止・申請の遅れ','停止期間と工程は、ご契約前に確定してお知らせします（03）',
-        S.stop>0?`停止<b>${S.stop}日</b> × 1日あたりの売電収入 約<b>${Math.round(X.daily/10000).toLocaleString('ja-JP')}万円</b> ＝ 約<b>${bdMan(X.stopLoss)}</b>（税込・現状の発電量で計算）`
+      ${risk(3,'工事中の発電停止・申請の遅れ','停止期間と工程は、ご契約前にお知らせします',
+        S.stop>0?`停止<b>約${S.stop}日</b> × 1日あたりの売電収入 約<b>${Math.round(X.daily/10000).toLocaleString('ja-JP')}万円</b> ＝ 約<b>${bdMan(X.stopLoss)}</b>（税込・現状の発電量で計算）<br><small>※天候等により変動します</small>`
               :`1日あたりの売電収入は約<b>${Math.round(X.daily/10000).toLocaleString('ja-JP')}万円</b>（税込）。停止日数は ${bdBlank} 日の予定`)}
-      ${risk(4,'故障・災害（台風・積雪）・盗難','保守管理契約と保険で手当てします。'+(X.hvStruct?'<b>構造計算書を再作成</b>し、架台・基礎が台風・積雪に耐えられるかを数値で確認します。':'')+'盗難には防犯対策をご提案します',
+      ${risk(4,'故障・災害（台風・積雪）・盗難','保守管理契約と保険で手当てします。'+(X.hvStruct?'<b>構造計算書を再作成</b>し、架台・基礎が台風・積雪に耐えられるかを数値で確認します。':'')+'盗難には防犯対策をご提案可能です',
         ((mainRF||insRF)?`改善後の保守費 年${mainRF?bdMan(mainRF):'—'}／保険料 年${insRF?bdMan(insRF):'—'}（試算に反映済み）`:`保守管理契約 ${bdV(B.omY)}年・年額 ${B.omFee?esc(B.omFee)+'万円':bdBlank}`)+(X.hvStruct?'<br>構造計算書：改善後の設備構成で作成し、お引渡し時にお渡しします':''))}
     </div>
     <div class="bd-red">工事期間中の売電停止、ならびに電力会社への申請・受理手続きの遅延等により生じた売電収入の減少について、売電補填はいたしません。</div>`);
@@ -7206,7 +7205,7 @@ function renderBoardInputs(){
   const cb=(k,lab,def)=>`<label class="cb"><input type="checkbox" data-bdc="${k}"${bdOn(B[k],def)?' checked':''}>${lab}</label>`;
   const sb=(k,lab)=>`<button type="button" class="bd-sbtn ${k}${SC.k===k?' on':''}" data-scn="${k}">${lab}</button>`;
   box.innerHTML=
-    `<div class="grp"><span class="gl">シナリオ</span>${sb('down','📉 下振れ')}<label>−<input data-bd="down" type="number" value="${SC.down}" style="width:46px">%</label>${sb('base','基本')}${sb('up','📈 上振れ')}<label>＋<input data-bd="up" type="number" value="${SC.up}" style="width:46px">%</label></div>`+
+    `<div class="grp"><span class="gl">シナリオ</span>${sb('down','📉 下振れ')}<label>−<input data-bd="down" type="number" value="${SC.down}" style="width:46px">%</label>${sb('base','±0%（基本）')}${sb('up','📈 上振れ')}<label>＋<input data-bd="up" type="number" value="${SC.up}" style="width:46px">%</label></div>`+
     `<div class="grp"><span class="gl">工程（仮）</span>${f('meet','決議予定日','date','',128)}${f('applyM','申請・受理','number','3',44,B.applyM==null?'':B.applyM)}<span class="u">か月</span>${f('start','着工','month','',118,B.start||'')}${S.startAuto?'<span class="u">自動 '+bdYM(S.startD)+'</span>':''}${f('workM','工期','number','3',44)}<span class="u">か月</span>${f('stop','売電停止','number','日',52)}<span class="u">日</span>${f('grid','連系・売電再開','month','',118,B.grid||'')}${S.gridAuto?'<span class="u">自動 '+bdYM(S.gridD)+'</span>':''}
       <label>起点<select data-bd="simBase"><option value="grid"${S.base==='grid'?' selected':''}>連系予定日から</option><option value="today"${S.base==='today'?' selected':''}>本日から</option></select></label></div>`+
     `<div class="grp"><span class="gl">その他</span>${f('omY','保守契約','number','年',46)}<span class="u">年</span>${f('omFee','年額','number','万円',62)}<span class="u">万円</span>${f('contact','担当者','text',allCurDeal.inputs.owner||'',90)}
@@ -7250,9 +7249,15 @@ function closeAll(){ $('#allOverlay').classList.remove('show'); $('#allRoot').in
    ▼更新のしかた：APP_VERSION を上げて、CHANGELOG の先頭に1行足すだけ。
      ヘッダーのバージョン表示・更新履歴・「新着」印はすべて自動で反映されます。
    ======================================================== */
-const APP_VERSION = '2026.12.03';
+const APP_VERSION = '2026.12.04';
 
 const CHANGELOG = [
+  ['2026.12.04', [
+    '役員会説明パック：要約の「シナリオ」の表記を「基本」から「±0%」に変更。工程に「発電停止 約○日」と「天候や工程・申請状況により、時期がずれる可能性があります」を追記',
+    '要約の「ご判断事項」は役員会の日付を入れず、お客様が書き込める空欄に変更',
+    '「04 数字の根拠」から「規模の近い事例」と注記を削除（当社の施工実績は残す）',
+    '「05 リスクと対策」：「手当て：」の表記を削除。出力制御は「FIP転換を選択肢としてご提案可能です」、停止は「ご契約前にお知らせします」「停止約○日」「※天候等により変動します」、盗難は「防犯対策をご提案可能です」に変更',
+  ]],
   ['2026.12.03', [
     '<b>役員会説明パックに「シナリオ」ボタンを追加しました。</b>出力画面の上で「📉 下振れ／基本／📈 上振れ」を押すだけで、パック全体（回収・発電シミュ・放置リスク・卒FIT後比較も含む）が、発電量の増加分を ○%少なく／多くした数字に切り替わります。%は自由に変えられます。下振れ・上振れのページには、どのシナリオかの札が付きます',
     '新ページ「02 シナリオ比較」：下振れ／基本／上振れの回収年数・IRR・純利益を1枚で並べます',
