@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EARTHCOM SECONDARY HUB｜セカンダリー物件ハブ</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./ec-auth.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+<style>
+:root{--ink:#1d2a33;--sub:#5b6b76;--line:#dfe5ea;--bg:#f5f7f9;--card:#fff;--brand:#0f6e4f;--brand2:#e7f4ee;--warn:#b26a00;--warnbg:#fff4e0;--bad:#b3261e;--badbg:#fdecea;--ok:#1b7f3b;--okbg:#e6f4ea;--blue:#1d5fa8;--bluebg:#e8f0fb}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;color:var(--ink);background:var(--bg);font-size:14px}
+header{background:#123f33;color:#fff;padding:10px 18px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{font-size:16px;margin:0;letter-spacing:.04em}
+header h1 small{font-weight:normal;opacity:.75;margin-left:8px}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:13px}
+nav button.on{background:#fff;color:#123f33;font-weight:bold}
+#userBadge{margin-left:auto}
+main{padding:16px 18px;max-width:1400px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+.card h3{font-size:14px;margin:14px 0 8px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--sub);font-size:12px}
+.btn{background:var(--brand);color:#fff;border:none;border-radius:6px;padding:7px 14px;cursor:pointer;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.sec{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+.btn.gray{background:#fff;color:var(--sub);border:1px solid var(--line)}
+.btn.danger{background:#fff;color:var(--bad);border:1px solid var(--bad)}
+.btn.sm{padding:4px 9px;font-size:12px}
+input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff;color:var(--ink)}
+textarea{width:100%;min-height:90px}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+th{background:#f0f3f5;font-size:12px;color:var(--sub);font-weight:600;white-space:nowrap}
+td.num,th.num{text-align:right;white-space:nowrap}
+tr.click:hover{background:#f7fbf9;cursor:pointer}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;white-space:nowrap;border:1px solid transparent}
+.t-own{background:var(--okbg);color:var(--ok)}
+.t-sell{background:var(--bluebg);color:var(--blue)}
+.t-refort{background:#f3ecff;color:#6a3fb5}
+.t-skip{background:#eceff1;color:#55626b}
+.t-info{background:var(--warnbg);color:var(--warn)}
+.t-none{background:#fff;color:var(--sub);border-color:var(--line)}
+.t-bad{background:var(--badbg);color:var(--bad)}
+.t-ok{background:var(--okbg);color:var(--ok)}
+.t-warn{background:var(--warnbg);color:var(--warn)}
+.drop{border:2px dashed #9fb7ad;border-radius:10px;padding:26px;text-align:center;background:#fbfdfc;color:var(--sub);cursor:pointer}
+.drop.over{background:var(--brand2);border-color:var(--brand)}
+.files li{margin:2px 0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px 14px}
+.field label{display:block;font-size:12px;color:var(--sub);margin-bottom:2px}
+.field input,.field select{width:100%}
+.field.changed input,.field.changed select{border-color:var(--warn);background:var(--warnbg)}
+.alert{border-radius:8px;padding:8px 12px;margin:8px 0;font-size:13px}
+.alert.warn{background:var(--warnbg);color:#7a4a00}
+.alert.bad{background:var(--badbg);color:var(--bad)}
+.alert.ok{background:var(--okbg);color:var(--ok)}
+.alert.info{background:var(--bluebg);color:var(--blue)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kpi b{display:block;font-size:20px;margin-top:2px}
+.kpi span{font-size:12px;color:var(--sub)}
+.bar{height:12px;background:#e8eef0;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--brand)}
+.tabs2{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:4px 0 12px;flex-wrap:wrap}
+.tabs2 button{background:none;border:none;padding:8px 12px;cursor:pointer;color:var(--sub);border-bottom:2px solid transparent;font-size:13px}
+.tabs2 button.on{color:var(--brand);border-bottom-color:var(--brand);font-weight:bold}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;padding:30px 10px;z-index:50;overflow:auto}
+.modal .box{background:#fff;border-radius:10px;max-width:760px;width:100%;padding:18px}
+pre.copy{white-space:pre-wrap;background:#f6f8f9;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;max-height:420px;overflow:auto}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid #cfd8dc;border-top-color:var(--brand);border-radius:50%;animation:sp 1s linear infinite;vertical-align:middle;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.reason li{margin:2px 0}
+.small{font-size:12px}
+.right{margin-left:auto}
+@media (max-width:700px){main{padding:10px}th,td{padding:5px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>EARTHCOM SECONDARY HUB<small>セカンダリー物件ハブ</small></h1>
+  <nav id="nav">
+    <button data-v="list" class="on">物件一覧</button>
+    <button data-v="intake">取り込み</button>
+    <button data-v="stock">販売ストック</button>
+    <button data-v="own">自社保有の進捗</button>
+    <button data-v="settings">判断基準の設定</button>
+  </nav>
+  <div id="userBadge"></div>
+</header>
+<main id="main"></main>
+<div id="modalHost"></div>
+
+<script>
+/* =========================================================
+   EARTHCOM SECONDARY HUB（secondary-hub.html）
+   ・どんな形式の物件資料でも取り込み、AIで読み取って物件カードにする
+   ・判断基準（設定）で自動査定し、自社保有／販売／ReFort後に判断／見送り に振り分ける
+   ・販売物件はストックし、段階別の資料（物件紹介・概要書・詳細資料）を出す
+   データ：Supabase sh_properties / sh_files / sh_settings / sh_log、ファイル：storage secondary-hub（非公開）
+   ========================================================= */
+const APP_ID = 'secondary-hub';
+let S = {};            // 設定（判断基準）
+let PROPS = [];        // 物件
+let VIEW = 'list';
+let CUR = null;        // 開いている物件ID
+let DETAIL_TAB = 'info';
+let INTAKE = null;     // 取り込み中の状態
+
+const STATUSES = ['受付','資料待ち','査定済み','交渉中','取得済み','販売中','成約','見送り'];
+const TRACKS = ['未判定','情報不足','自社保有','販売','ReFort後に判断','見送り'];
+const LEVELS = [['','未採点'],['ok','問題なし（満点）'],['minor','軽微（7割）'],['fix','要是正（4割）'],['bad','重大（0点）']];
+const LV = {ok:1,minor:0.7,fix:0.4,bad:0};
+
+const FIELDS = [
+  ['name','物件名','text'],['prefecture','都道府県','text'],['city','市町村','text'],['address','所在地（地番）','text'],
+  ['lat','緯度','num'],['lng','経度','num'],['facility_ids','設備ID（カンマ区切り）','list'],
+  ['voltage','区分','sel:低圧,高圧,特別高圧'],['lots','区画数','num'],['kw_ac','AC容量（kW）','num'],['kw_dc','DC容量（kW）','num'],
+  ['fit_price','FIT単価（円/kWh・税別）','num'],['interconnection_date','連系日','text'],['fit_end','FIT終了（年-月）','text'],
+  ['price','売値（円）','num'],['price_tax','売値の税','sel:税込,税別,不明'],['fee_note','手数料など','text'],
+  ['annual_revenue','年間売電収入（円）','num'],['revenue_tax','売電収入の税','sel:税込,税別,不明'],['revenue_period','売電収入の期間','text'],
+  ['annual_kwh','年間発電量（kWh）','num'],
+  ['land_area','土地面積（㎡）','num'],['land_category','地目','text'],['land_right','土地の権利','text'],
+  ['panel','パネル','text'],['panel_count','パネル枚数','num'],['pcs','パワコン','text'],['pcs_count','パワコン台数','num'],['monitoring','遠隔監視','text'],
+  ['seller','売主（社外秘）','text'],['broker','仲介会社（社外秘）','text'],['source_note','資料の出どころ','text'],
+  ['sales_points','販売用のアピールポイント（社外向け）','text'],['risks_public','リスクと対策（社外向け）','text']
+];
+
+/* ---------------- 共通 ---------------- */
+const $ = (s, el=document) => el.querySelector(s);
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const yen = v => v==null||isNaN(v) ? '―' : Math.round(v).toLocaleString('ja-JP') + '円';
+const man = v => v==null||isNaN(v) ? '―' : Math.round(v/10000).toLocaleString('ja-JP') + '万円';
+const oku = v => v==null||isNaN(v) ? '―' : (v>=1e8 ? (v/1e8).toFixed(2).replace(/\.?0+$/,'') + '億円' : man(v));
+const pct = (v,d=1) => v==null||!isFinite(v) ? '―' : (v*100).toFixed(d) + '%';
+const num = (v,d=0) => v==null||isNaN(v) ? '―' : Number(v).toLocaleString('ja-JP',{maximumFractionDigits:d});
+const toNum = v => { if (v===''||v==null) return null; const n = Number(String(v).replace(/[,，円\s]/g,'')); return isNaN(n)?null:n; };
+function toast(msg, kind='ok'){ const d=document.createElement('div'); d.className='alert '+kind; d.style.cssText='position:fixed;right:16px;bottom:16px;z-index:99;box-shadow:0 2px 8px rgba(0,0,0,.15)'; d.textContent=msg; document.body.appendChild(d); setTimeout(()=>d.remove(), 3200); }
+function trackTag(t){ const m={'自社保有':'t-own','販売':'t-sell','ReFort後に判断':'t-refort','見送り':'t-skip','情報不足':'t-info'}; return `<span class="tag ${m[t]||'t-none'}">${esc(t||'未判定')}</span>`; }
+function shortId(id){ return 'SH-' + String(id).slice(0,6).toUpperCase(); }
+async function log(pid, action, detail){ try{ await EC.supabase.from('sh_log').insert({property_id:pid, user_email:EC.me.email, action, detail:detail||null}); }catch(e){} }
+
+/* ---------------- 査定の計算 ---------------- */
+function toEx(v, basis){ if (v==null) return null; return basis==='税込' ? v/(1+(S.tax_rate||0.1)) : v; }
+function monthsLeft(fitEnd){
+  if (!fitEnd) return null;
+  const m = String(fitEnd).match(/(\d{4})\D+(\d{1,2})/); if (!m) return null;
+  const end = Number(m[1])*12 + Number(m[2]) - 1;
+  const now = new Date(); const start = now.getFullYear()*12 + now.getMonth() + 1; // 翌月から
+  return Math.max(0, end - start + 1);
+}
+function irr(cfs){
+  const f = r => cfs.reduce((a,c,i)=>a + c/Math.pow(1+r,i), 0);
+  let lo=-0.95, hi=1.0; if (f(lo)*f(hi) > 0) return null;
+  for (let k=0;k<200;k++){ const m=(lo+hi)/2; if (f(m)>0) lo=m; else hi=m; }
+  return (lo+hi)/2;
+}
+function gradeScore(p, after){
+  const d = p.data||{}, g = p.grade||{}, items = (S.grade_items||[]).filter(it => !it.hv_only || d.voltage==='高圧' || d.voltage==='特別高圧');
+  let sum=0, max=0, unset=0;
+  for (const it of items){
+    const r = (g.items||{})[it.id] || {};
+    let v = r.now ? LV[r.now] : null;
+    if (v==null){ unset++; continue; }
+    if (after && r.after){ const a = LV[r.after]; if (a > v) v = Math.min(a, Math.max(v, it.refort_cap ?? 1)); }
+    sum += it.max * v; max += it.max;
+  }
+  if (!items.length || unset === items.length) return {score:null, unset, total:items.length};
+  return {score: Math.round(sum/max*100), unset, total:items.length};
+}
+function rankOf(score){ if (score==null) return null; const m=S.rank_min||{}; if (score>=m.S) return 'S'; if (score>=m.A) return 'A'; if (score>=m.B) return 'B'; if (score>=m.C) return 'C'; return 'D'; }
+
+function assess(p){
+  const d = p.data||{}, r = {reasons:[], missing:[], warnings:[]};
+  const hv = d.voltage==='高圧'||d.voltage==='特別高圧';
+  const kwdc = toNum(d.kw_dc), kwac = toNum(d.kw_ac) || kwdc, fit = toNum(d.fit_price);
+  const mo = monthsLeft(d.fit_end); r.years = mo==null?null:mo/12;
+  if (!fit) r.missing.push('FIT単価'); if (r.years==null) r.missing.push('FIT終了（年-月）'); if (!kwdc) r.missing.push('DC容量');
+  let rev = toEx(toNum(d.annual_revenue), d.revenue_tax);
+  r.revEstimated = false;
+  if (!rev && toNum(d.annual_kwh) && fit) rev = toNum(d.annual_kwh)*fit;
+  if (!rev && kwdc && fit){ rev = kwdc*(S.expected_yield||1150)*fit; r.revEstimated = true; r.missing.push('売電実績（標準発電量で仮計算中）'); }
+  r.rev = rev;
+  if (rev && fit && kwdc){ r.kwh = rev/fit; r.yield = r.kwh/kwdc; r.gap = 1 - r.yield/(S.expected_yield||1150); }
+  const price = toEx(toNum(d.price), d.price_tax); r.priceEx = price;
+  if (!price) r.missing.push('売値');
+  if (d.price_tax==='不明' || (d.price && !d.price_tax)) r.warnings.push('売値が税込か税別か不明です（税別として計算）');
+  r.fee = price ? price*(S.fee_rate||0) : null; r.P = price ? price + r.fee : null;
+  r.opex = kwac ? (hv ? Math.max(S.opex_hv_min||0, kwac*(S.opex_hv_per_kw||0)) : kwac*(S.opex_lv_per_kw||0)) : 0;
+  r.pcs = kwac ? kwac*(hv ? (S.pcs_hv_per_kw||0) : (S.pcs_lv_per_kw||0)) : 0;
+  // 格付け
+  const g0 = gradeScore(p,false), g1 = gradeScore(p,true);
+  r.score = g0.score; r.rank = rankOf(g0.score); r.scoreAfter = g1.score; r.rankAfter = rankOf(g1.score); r.gradeUnset = g0.unset; r.gradeTotal = g0.total;
+  const rankCalc = r.rank || 'B', rankAfterCalc = r.rankAfter || rankCalc;
+  const coef = (S.rank_coef||{})[rankCalc] ?? (rankCalc==='D'?0:1);
+  const coefA = (S.rank_coef||{})[rankAfterCalc] ?? (rankAfterCalc==='D'?0:1);
+  const uplift = toNum((p.grade||{}).uplift)||0;
+  if (rev && r.years!=null){
+    r.buy = rankCalc==='D' ? 0 : rev*(S.base_rate||0.5)*coef*r.years;
+    r.buyAfter = rankAfterCalc==='D' ? 0 : rev*(1+uplift/100)*(S.base_rate||0.5)*coefA*r.years;
+    r.buyRate = (S.base_rate||0.5)*coef;
+  }
+  // キャッシュフロー
+  if (rev && r.years!=null && fit){
+    const dg = S.degradation||0.005, kwh0 = rev/fit, yrs = r.years, post = S.post_fit_years||10, pp = S.post_fit_price||12, tgt = S.irr_target||0.06;
+    const all = [], fitOnly = []; let tot=0, net=0, pv=0, pvAll=0, cum = r.P ? -r.P : null; r.payback = null;
+    const N = Math.ceil(yrs) + post;
+    for (let y=1; y<=N; y++){
+      const dd = Math.pow(1-dg, y);
+      const fFit = Math.min(1, Math.max(0, yrs-(y-1)));
+      const fPost = Math.max(0, Math.min(y, yrs+post) - Math.max(y-1, yrs));
+      const revFit = rev*dd*fFit, revPost = kwh0*dd*pp*fPost;
+      const op = r.opex*(fFit + fPost);
+      const c = revFit + revPost - op - (y===(S.pcs_year||3) ? r.pcs : 0);
+      all.push(c); pvAll += c/Math.pow(1+tgt,y);
+      if (fFit > 0){
+        const cf = revFit - r.opex*fFit - (y===(S.pcs_year||3) ? r.pcs : 0);
+        fitOnly.push(cf); tot += revFit; net += cf; pv += cf/Math.pow(1+tgt,y);
+        if (cum!=null && r.payback==null && cum+cf>=0 && cf>0) r.payback = (y-1) + (-cum)/cf;
+        if (cum!=null) cum += cf;
+      }
+    }
+    r.cfAll = all; r.cfFit = fitOnly; r.totFit = tot; r.netFit = net;
+    r.limit = net/tot; r.line6 = pv/tot; r.price6 = pvAll; r.price6Fit = pv;
+    if (r.P){
+      r.ratio = r.P/tot; r.gapFit = net - r.P;
+      r.irrFit = irr([-r.P, ...fitOnly]); r.irrAll = irr([-r.P, ...all]);
+      r.surface = rev/price;
+      r.fitJudge = r.ratio <= r.line6 ? '◎ FIT内でIRR目標以上' : (r.ratio <= r.limit ? '○ FIT内で回収可' : '✕ FIT内で回収不可');
+    }
+  }
+  // 判断チェック
+  const items = (S.check_items||[]).filter(it => !it.hv_only || hv);
+  const ck = p.checks||{};
+  r.reqTotal = items.filter(i=>i.required).length;
+  r.reqDone = items.filter(i=>i.required && ck[i.id]==='確認済').length;
+  r.problems = items.filter(i=>ck[i.id]==='問題あり').map(i=>i.label);
+  r.reqLeft = items.filter(i=>i.required && ck[i.id]!=='確認済').map(i=>i.label);
+  r.ready = r.reqTotal>0 && r.reqDone===r.reqTotal && !r.problems.length;
+  // 土地と規模、発電量の矛盾
+  if (kwdc && toNum(d.land_area) && toNum(d.land_area)/kwdc < 8) r.warnings.push(`土地面積（${num(d.land_area)}㎡）がDC容量に対して小さいです（1kWあたり${(toNum(d.land_area)/kwdc).toFixed(1)}㎡）。他の筆や借地がないか確認`);
+  if (r.gap!=null && !r.revEstimated && r.gap >= (S.refort_gap||0.2)) r.warnings.push(`発電量が標準より${pct(r.gap,0)}低いです（1kWあたり${num(r.yield)}kWh）。原因の確認が必要`);
+  if (r.yield && !r.revEstimated && r.yield > (S.expected_yield||1150)*1.35) r.warnings.push(`発電量が標準より大きすぎます（1kWあたり${num(r.yield)}kWh）。売電額やFIT単価の読み違いがないか確認`);
+  if (kwdc && kwac && kwdc/kwac > 2.2) r.warnings.push('過積載率が220%を超えています。容量の読み違いがないか確認');
+  // 振り分け候補
+  const ko = ((p.grade||{}).knockouts||[]);
+  const land = String(d.land_right||'');
+  if (ko.length){ r.candidate='見送り'; r.reasons.push('一発不合格の項目に当てはまる：'+ko.join('、')); }
+  else if (!r.revEstimated && r.gap!=null && r.gap >= (S.refort_gap||0.2)){ r.candidate='ReFort後に判断'; r.reasons.push(`発電量が標準より${pct(r.gap,0)}低く、ReFortで直せれば価値が上がる`); }
+  else if (r.revEstimated || r.years==null || !fit){ r.candidate='情報不足'; r.reasons.push('判断に必要な数字が足りない：'+r.missing.join('、')); }
+  else if (r.years >= (S.own_min_fit_years||10) && !/賃|借/.test(land)){ r.candidate='自社保有'; r.reasons.push(`FIT残り${r.years.toFixed(1)}年（基準${S.own_min_fit_years}年以上）`); if (/所有|売買/.test(land)) r.reasons.push('土地を所有できる'); }
+  else { r.candidate='販売'; if (r.years < (S.own_min_fit_years||10)) r.reasons.push(`FIT残り${r.years.toFixed(1)}年で、自社保有の基準（${S.own_min_fit_years}年）より短い`); if (/賃|借/.test(land)) r.reasons.push('土地が借地'); }
+  if (r.P && r.limit!=null && r.ratio > r.limit) r.reasons.push(`今の売値ではFIT期間内に回収できない（価格比率${pct(r.ratio)}＞回収限界${pct(r.limit)}）。価格交渉が前提`);
+  if (r.buy!=null && r.P) r.reasons.push(`当社の買取額の目安は${oku(r.buy)}（売値との差 ${oku(r.P - r.buy)}）`);
+  return r;
+}
+
+/* ---------------- 読み込み ---------------- */
+async function loadAll(){
+  const [s, p] = await Promise.all([
+    EC.supabase.from('sh_settings').select('*').eq('id',1).maybeSingle(),
+    EC.supabase.from('sh_properties').select('*').order('created_at',{ascending:false})
+  ]);
+  S = (s.data && s.data.settings) || {};
+  PROPS = p.data || [];
+  if (p.error) toast('物件を読み込めませんでした：'+p.error.message,'bad');
+}
+async function saveProp(p, fields){
+  const body = {}; for (const k of fields) body[k] = p[k];
+  const { error } = await EC.supabase.from('sh_properties').update(body).eq('id', p.id);
+  if (error){ toast('保存できませんでした：'+error.message,'bad'); return false; }
+  return true;
+}
+
+/* ---------------- 画面切り替え ---------------- */
+function go(v){ VIEW=v; CUR=null; document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on', b.dataset.v===v)); render(); }
+function render(){
+  const m = $('#main');
+  if (CUR) return renderDetail(m);
+  ({list:renderList, intake:renderIntake, stock:renderStock, own:renderOwn, settings:renderSettings})[VIEW](m);
+}
+
+/* ---------------- 物件一覧 ---------------- */
+let FILTER = {track:'', status:'', q:''};
+function renderList(m){
+  const rows = PROPS.map(p => ({p, a:assess(p)})).filter(({p,a}) => {
+    if (FILTER.track && (p.track!=='未判定'?p.track:a.candidate) !== FILTER.track) return false;
+    if (FILTER.status && p.status !== FILTER.status) return false;
+    if (FILTER.q && !JSON.stringify([p.name,p.data]).includes(FILTER.q)) return false;
+    return true;
+  });
+  const cnt = t => PROPS.filter(p => (p.track!=='未判定'?p.track:assess(p).candidate)===t).length;
+  m.innerHTML = `
+  <div class="kpis" style="margin-bottom:14px">
+    ${['自社保有','販売','ReFort後に判断','情報不足','見送り'].map(t=>`<div class="kpi"><span>${t}</span><b>${cnt(t)}件</b></div>`).join('')}
+    <div class="kpi"><span>全物件</span><b>${PROPS.length}件</b></div>
+  </div>
+  <div class="card">
+    <div class="row" style="margin-bottom:10px">
+      <h2 style="margin:0">物件一覧</h2>
+      <select id="fTrack"><option value="">振り分け：すべて</option>${TRACKS.map(t=>`<option ${FILTER.track===t?'selected':''}>${t}</option>`).join('')}</select>
+      <select id="fStatus"><option value="">状況：すべて</option>${STATUSES.map(t=>`<option ${FILTER.status===t?'selected':''}>${t}</option>`).join('')}</select>
+      <input id="fQ" placeholder="検索（地名・設備IDなど）" value="${esc(FILTER.q)}">
+      <button class="btn right" onclick="go('intake')">＋ 物件を取り込む</button>
+    </div>
+    <div style="overflow:auto"><table>
+      <tr><th>物件</th><th>区分</th><th class="num">DC</th><th class="num">FIT残り</th><th class="num">売値</th><th class="num">価格比率</th><th>FIT内回収</th><th>振り分け</th><th>判断材料</th><th>状況</th><th>担当・期限</th></tr>
+      ${rows.map(({p,a})=>`<tr class="click" onclick="openProp('${p.id}')">
+        <td><b>${esc(p.name)}</b><div class="muted">${shortId(p.id)}${p.is_stock?' ・<span class="tag t-sell">販売ストック</span>':''}</div></td>
+        <td>${esc(p.data.voltage||'―')}</td>
+        <td class="num">${num(p.data.kw_dc,1)}kW</td>
+        <td class="num">${a.years==null?'―':a.years.toFixed(1)+'年'}</td>
+        <td class="num">${oku(a.P)}<div class="muted">税抜・手数料込</div></td>
+        <td class="num">${pct(a.ratio)}<div class="muted">限界 ${pct(a.limit)}</div></td>
+        <td>${a.fitJudge?esc(a.fitJudge):'―'}${a.revEstimated?'<div class="muted">※売電は仮計算</div>':''}</td>
+        <td>${p.track!=='未判定'?trackTag(p.track)+'<div class="muted">決定済み</div>':trackTag(a.candidate)+'<div class="muted">候補</div>'}</td>
+        <td>${a.reqDone}/${a.reqTotal}${a.ready?' <span class="tag t-ok">判断できる</span>':''}${a.problems.length?' <span class="tag t-bad">問題'+a.problems.length+'</span>':''}</td>
+        <td>${esc(p.status)}</td>
+        <td>${esc(p.owner_name||'')}<div class="muted">${esc(p.due_date||'')} ${esc(p.next_action||'')}</div></td>
+      </tr>`).join('') || '<tr><td colspan="11" class="muted">物件がありません</td></tr>'}
+    </table></div>
+  </div>`;
+  $('#fTrack').onchange = e => { FILTER.track = e.target.value; render(); };
+  $('#fStatus').onchange = e => { FILTER.status = e.target.value; render(); };
+  $('#fQ').onchange = e => { FILTER.q = e.target.value.trim(); render(); };
+}
+function openProp(id){ CUR = id; DETAIL_TAB = 'info'; render(); window.scrollTo(0,0); }
+
+/* ---------------- 取り込み（AI読み取り） ---------------- */
+function renderIntake(m){
+  INTAKE = INTAKE || {files:[], text:'', target:'', result:null, busy:false};
+  m.innerHTML = `
+  <div class="card">
+    <h2>物件情報を取り込む</h2>
+    <p class="muted">PDF（スキャンも可）・写真・Excel・Word・テキストを、そのままドラッグ＆ドロップ／選択／貼り付けしてください。複数まとめて入れられます。AIが読み取って物件カードの下書きを作り、内容を確認してから登録します。</p>
+    <div id="drop" class="drop">ここにファイルをドロップ、またはクリックして選択<br><span class="small">PDF・JPG・PNG・Excel・Word・CSV・テキスト</span></div>
+    <input type="file" id="fileIn" multiple style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.xlsx,.xls,.csv,.docx,.txt">
+    <ul class="files" id="fileList"></ul>
+    <h3>メールやChatworkの文章を貼り付け</h3>
+    <textarea id="pasteTxt" placeholder="物件情報の文章をそのまま貼り付け">${esc(INTAKE.text)}</textarea>
+    <div class="row" style="margin-top:10px">
+      <label>登録先：<select id="target"><option value="">新しい物件として登録</option>${PROPS.map(p=>`<option value="${p.id}" ${INTAKE.target===p.id?'selected':''}>既存に追加：${esc(p.name)}</option>`).join('')}</select></label>
+      <button class="btn" id="runAI" ${INTAKE.busy?'disabled':''}>${INTAKE.busy?'<span class="spinner"></span>読み取り中…':'AIで読み取る'}</button>
+    </div>
+  </div>
+  <div id="intakeResult"></div>`;
+  const drop = $('#drop'), fin = $('#fileIn');
+  drop.onclick = () => fin.click();
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); };
+  fin.onchange = () => { addFiles(fin.files); fin.value=''; };
+  $('#pasteTxt').oninput = e => INTAKE.text = e.target.value;
+  $('#target').onchange = e => INTAKE.target = e.target.value;
+  $('#runAI').onclick = runIntake;
+  drawFileList();
+  if (INTAKE.result) drawIntakeResult();
+}
+function addFiles(list){ for (const f of list) INTAKE.files.push(f); drawFileList(); }
+function drawFileList(){
+  const el = $('#fileList'); if (!el) return;
+  el.innerHTML = INTAKE.files.map((f,i)=>`<li>${esc(f.name)} <span class="muted">${Math.round(f.size/1024)}KB</span> <button class="btn gray sm" onclick="INTAKE.files.splice(${i},1);drawFileList()">外す</button></li>`).join('');
+}
+function fileToB64(f){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(',')[1]); r.onerror=rej; r.readAsDataURL(f); }); }
+async function fileToText(f){
+  const n = f.name.toLowerCase();
+  if (/\.(xlsx|xls|csv)$/.test(n)){
+    const wb = XLSX.read(await f.arrayBuffer(), {type:'array'});
+    return wb.SheetNames.map(s => `【シート：${s}】\n` + XLSX.utils.sheet_to_csv(wb.Sheets[s])).join('\n').slice(0, 60000);
+  }
+  if (/\.docx$/.test(n)){ const r = await mammoth.extractRawText({arrayBuffer: await f.arrayBuffer()}); return r.value.slice(0, 60000); }
+  return (await f.text()).slice(0, 60000);
+}
+const EXTRACT_SYSTEM = `あなたは太陽光発電所の売買物件の資料を読み取る担当です。渡された資料（PDF・画像・文章）から物件情報を読み取り、JSONだけを返してください。説明文やコードブロックは不要です。
+読み取れない項目は null にしてください。推測で埋めないでください。数字はカンマや単位を外した数値にしてください（円・kW・㎡・kWh）。
+返すJSONの形：
+{"name":物件名（無ければ「都道府県+市町村+容量」）,"prefecture":"","city":"","address":"地番まで","lat":数値,"lng":数値,"facility_ids":["設備ID"],
+"voltage":"低圧|高圧|特別高圧"（AC50kW未満は低圧、2000kW未満は高圧）,"lots":区画数,"kw_ac":数値,"kw_dc":数値,
+"fit_price":FIT単価（税別の円/kWh）,"interconnection_date":"YYYY-MM-DD か YYYY-MM","fit_end":"YYYY-MM"（記載があれば。無ければ連系の20年後の前月を入れ、notesにその旨）,
+"price":売値（円）,"price_tax":"税込|税別|不明","fee_note":"紹介手数料などの条件",
+"annual_revenue":年間売電収入（円）,"revenue_tax":"税込|税別|不明","revenue_period":"対象期間","annual_kwh":年間発電量,
+"land_area":土地面積㎡,"land_category":"地目","land_right":"所有（売買）|賃借|地上権 など",
+"panel":"メーカー型式","panel_count":枚数,"pcs":"メーカー型式","pcs_count":台数,"monitoring":"遠隔監視",
+"seller":"売主","broker":"仲介会社","source_note":"資料の種類と日付",
+"contradictions":["資料の中の矛盾や、別物件の書き写しに見える記載"],"cautions":["購入判断で注意すべき点（調達期間の短縮の可能性、山林、分割案件など）"],"notes":"補足"}`;
+async function callAI(body){
+  const { data, error } = await EC.supabase.functions.invoke('ai', { body });
+  if (error) throw new Error(error.message || 'AIの呼び出しに失敗しました');
+  if (data && data.error) throw new Error(typeof data.error==='string'?data.error:JSON.stringify(data.error).slice(0,200));
+  return (data && data.text) || '';
+}
+function parseJSON(t){ try{ const s=t.replace(/```json|```/g,'').trim(); return JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}')+1)); }catch(e){ return null; } }
+async function runIntake(){
+  if (!INTAKE.files.length && !INTAKE.text.trim()){ toast('ファイルか文章を入れてください','warn'); return; }
+  INTAKE.busy = true; INTAKE.result = null; render();
+  try{
+    const documents=[], images=[], texts=[];
+    for (const f of INTAKE.files){
+      const n=f.name.toLowerCase();
+      if (/\.pdf$/.test(n)) documents.push({media_type:'application/pdf', data: await fileToB64(f)});
+      else if (/\.(png|jpe?g|webp|gif)$/.test(n)) images.push({media_type: f.type || 'image/jpeg', data: await fileToB64(f)});
+      else texts.push(`【ファイル：${f.name}】\n` + await fileToText(f));
+    }
+    if (INTAKE.text.trim()) texts.push('【貼り付けた文章】\n' + INTAKE.text.trim());
+    const prompt = '次の物件資料を読み取ってください。\n\n' + texts.join('\n\n');
+    const text = await callAI({ system: EXTRACT_SYSTEM, prompt, documents, images, max_tokens: 3000 });
+    const j = parseJSON(text);
+    if (!j) throw new Error('読み取り結果を解釈できませんでした');
+    INTAKE.result = { ext: j, texts };
+    INTAKE.result.dups = findDuplicates(j);
+  }catch(e){ toast('読み取りに失敗しました：'+e.message,'bad'); }
+  INTAKE.busy = false; render();
+}
+function findDuplicates(j){
+  const out=[];
+  for (const p of PROPS){
+    const d=p.data||{}; const why=[];
+    const ids=(j.facility_ids||[]).filter(Boolean), pid=(d.facility_ids||[]);
+    if (ids.some(x=>pid.includes(x))) why.push('設備IDが同じ');
+    if (j.lat && d.lat && Math.hypot((j.lat-d.lat)*111, (j.lng-d.lng)*90) < 0.4) why.push('座標が400m以内');
+    if (j.city && d.city && j.city===d.city && j.kw_dc && d.kw_dc && Math.abs(j.kw_dc-d.kw_dc)/d.kw_dc < 0.05) why.push('同じ市町村で容量がほぼ同じ');
+    if (why.length) out.push({p, why});
+  }
+  return out;
+}
+function drawIntakeResult(){
+  const R = INTAKE.result, j = R.ext, el = $('#intakeResult');
+  const target = INTAKE.target ? PROPS.find(p=>p.id===INTAKE.target) : null;
+  const base = target ? target.data : {};
+  el.innerHTML = `
+  <div class="card">
+    <h2>読み取り結果の確認${target?'（'+esc(target.name)+' に追加）':''}</h2>
+    ${R.dups.length && !target ? `<div class="alert warn">同じ物件がすでに登録されている可能性があります：${R.dups.map(x=>`<b>${esc(x.p.name)}</b>（${x.why.join('・')}） <button class="btn sec sm" onclick="INTAKE.target='${x.p.id}';drawIntakeResult()">この物件に追加する</button>`).join('<br>')}</div>`:''}
+    ${(j.contradictions||[]).length?`<div class="alert bad"><b>資料の矛盾：</b><ul class="reason">${j.contradictions.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
+    ${(j.cautions||[]).length?`<div class="alert warn"><b>注意点：</b><ul class="reason">${j.cautions.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
+    ${j.notes?`<div class="alert info">${esc(j.notes)}</div>`:''}
+    <p class="muted">${target?'オレンジの欄は、登録済みの内容と読み取った内容が違う項目です。正しい方に直してから反映してください。':'空欄は資料から読み取れなかった項目です。分かる範囲で入力してください。'}</p>
+    <div class="grid2" id="exForm">
+      ${FIELDS.map(([k,l,t])=>{
+        let v = j[k]; if (target && (v==null||v==='') ) v = base[k];
+        const changed = target && j[k]!=null && j[k]!=='' && base[k]!=null && String(base[k])!==String(j[k]);
+        return fieldInput(k,l,t,v,changed, changed?`登録済み：${Array.isArray(base[k])?base[k].join(','):base[k]}`:'');
+      }).join('')}
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="saveIntake">${target?'この物件に反映する':'物件として登録する'}</button>
+      <button class="btn gray" onclick="INTAKE={files:[],text:'',target:'',result:null,busy:false};render()">やり直す</button>
+    </div>
+  </div>`;
+  $('#saveIntake').onclick = saveIntake;
+}
+function fieldInput(k,l,t,v,changed,hint){
+  let inp;
+  if (t.startsWith('sel:')){ const ops=t.slice(4).split(','); inp=`<select data-k="${k}"><option value=""></option>${ops.map(o=>`<option ${v===o?'selected':''}>${o}</option>`).join('')}</select>`; }
+  else { const val = Array.isArray(v)? v.join(',') : (v==null?'':v); inp=`<input data-k="${k}" data-t="${t}" value="${esc(val)}">`; }
+  return `<div class="field ${changed?'changed':''}"><label>${esc(l)}</label>${inp}${hint?`<div class="muted">${esc(hint)}</div>`:''}</div>`;
+}
+function readForm(sel){
+  const out={};
+  document.querySelectorAll(sel+' [data-k]').forEach(el=>{
+    const k=el.dataset.k, t=el.dataset.t||'text'; let v=el.value.trim();
+    if (v===''){ out[k]=null; return; }
+    if (t==='num') v = toNum(v);
+    else if (t==='list') v = v.split(/[,、\s]+/).filter(Boolean);
+    out[k]=v;
+  });
+  return out;
+}
+async function uploadFiles(pid, files, texts, extracted){
+  for (const f of files){
+    const path = `${pid}/${Date.now()}_${f.name.replace(/[^\w.\-]/g,'_')}`;
+    const up = await EC.supabase.storage.from('secondary-hub').upload(path, f, {contentType: f.type||undefined});
+    await EC.supabase.from('sh_files').insert({property_id:pid, file_name:f.name, mime:f.type, size_bytes:f.size, storage_path: up.error?null:path, kind:'資料', extracted});
+  }
+  const pasted = texts.filter(t=>t.startsWith('【貼り付けた文章】'));
+  for (const t of pasted) await EC.supabase.from('sh_files').insert({property_id:pid, file_name:'貼り付けた文章', mime:'text/plain', kind:'文章', text_content:t, extracted});
+}
+async function saveIntake(){
+  const form = readForm('#exForm'); const R = INTAKE.result;
+  const target = INTAKE.target ? PROPS.find(p=>p.id===INTAKE.target) : null;
+  const btn = $('#saveIntake'); btn.disabled = true; btn.textContent='保存中…';
+  try{
+    let pid;
+    const cautions = [...(R.ext.contradictions||[]).map(x=>'【矛盾】'+x), ...(R.ext.cautions||[]).map(x=>'【注意】'+x)].join('\n');
+    if (target){
+      const data = Object.assign({}, target.data);
+      for (const [k,v] of Object.entries(form)) if (v!=null) data[k]=v;
+      const notes = [target.notes||'', cautions].filter(Boolean).join('\n');
+      const { error } = await EC.supabase.from('sh_properties').update({data, notes, name: form.name || target.name}).eq('id', target.id);
+      if (error) throw error; pid = target.id;
+      await log(pid,'資料を追加',{files: INTAKE.files.map(f=>f.name)});
+    } else {
+      const data = {}; for (const [k,v] of Object.entries(form)) if (v!=null) data[k]=v;
+      const name = form.name || [form.prefecture, form.city, form.kw_dc?form.kw_dc+'kW':''].filter(Boolean).join(' ') || '名称未設定の物件';
+      const { data:row, error } = await EC.supabase.from('sh_properties').insert({name, data, status:'受付', owner_name: EC.me.full_name||EC.me.email, notes: cautions||null}).select().single();
+      if (error) throw error; pid = row.id;
+      await log(pid,'新規登録',{files: INTAKE.files.map(f=>f.name)});
+    }
+    await uploadFiles(pid, INTAKE.files, R.texts, R.ext);
+    INTAKE = null; await loadAll(); toast('登録しました'); openProp(pid);
+  }catch(e){ toast('保存できませんでした：'+(e.message||e),'bad'); btn.disabled=false; btn.textContent='もう一度保存'; }
+}
+
+/* ---------------- 物件の詳細 ---------------- */
+function renderDetail(m){
+  const p = PROPS.find(x=>x.id===CUR); if (!p){ CUR=null; return render(); }
+  const a = assess(p), d = p.data||{};
+  const canDecide = EC.can('admin','manager');
+  m.innerHTML = `
+  <div class="row" style="margin-bottom:10px"><button class="btn gray sm" onclick="CUR=null;render()">← 一覧へ戻る</button><span class="muted">${shortId(p.id)}</span></div>
+  <div class="card">
+    <div class="row">
+      <h2 style="margin:0">${esc(p.name)}</h2>
+      ${p.track!=='未判定'?trackTag(p.track)+'<span class="muted">決定済み</span>':trackTag(a.candidate)+'<span class="muted">アプリの候補</span>'}
+      ${p.is_stock?'<span class="tag t-sell">販売ストック</span>':''}
+    </div>
+    <div class="kpis" style="margin-top:10px">
+      <div class="kpi"><span>規模</span><b>${num(d.kw_dc,1)}kW</b><span>${esc(d.voltage||'')} AC${num(d.kw_ac,1)}kW</span></div>
+      <div class="kpi"><span>FIT残り</span><b>${a.years==null?'―':a.years.toFixed(1)+'年'}</b><span>${esc(d.fit_price||'―')}円・${esc(d.fit_end||'')}まで</span></div>
+      <div class="kpi"><span>年間売電（税抜）</span><b>${man(a.rev)}</b><span>${a.revEstimated?'標準発電量で仮計算':'1kWあたり'+num(a.yield)+'kWh'}</span></div>
+      <div class="kpi"><span>売値（税抜・手数料込）</span><b>${oku(a.P)}</b><span>表面利回り ${pct(a.surface)}</span></div>
+      <div class="kpi"><span>価格比率／回収限界</span><b>${pct(a.ratio)}</b><span>限界 ${pct(a.limit)}・目標IRRライン ${pct(a.line6)}</span></div>
+      <div class="kpi"><span>当社の買取額の目安</span><b>${oku(a.buy)}</b><span>格付け ${a.rank||'未採点（Bで計算）'}・掛け率${pct(a.buyRate,0)}</span></div>
+    </div>
+  </div>
+  <div class="tabs2">${[['info','物件情報'],['assess','査定・振り分け'],['grade','格付け・ReFort'],['checks','判断チェック'],['files','資料'],['docs','資料を出す'],['log','履歴']].map(([k,l])=>`<button class="${DETAIL_TAB===k?'on':''}" onclick="DETAIL_TAB='${k}';render()">${l}</button>`).join('')}</div>
+  <div id="dBody"></div>`;
+  const b = $('#dBody');
+  ({info:dInfo, assess:dAssess, grade:dGrade, checks:dChecks, files:dFiles, docs:dDocs, log:dLog})[DETAIL_TAB](b, p, a, canDecide);
+}
+function dInfo(b,p){
+  b.innerHTML = `
+  <div class="card">
+    <h2>管理情報</h2>
+    <div class="grid2" id="mgForm">
+      <div class="field"><label>状況</label><select data-m="status">${STATUSES.map(s=>`<option ${p.status===s?'selected':''}>${s}</option>`).join('')}</select></div>
+      <div class="field"><label>入手経路</label><input data-m="route" value="${esc(p.route||'')}" placeholder="仲介／既存のお客様／売主直接"></div>
+      <div class="field"><label>担当</label><input data-m="owner_name" value="${esc(p.owner_name||'')}"></div>
+      <div class="field"><label>次にやること</label><input data-m="next_action" value="${esc(p.next_action||'')}"></div>
+      <div class="field"><label>期限</label><input type="date" data-m="due_date" value="${esc(p.due_date||'')}"></div>
+    </div>
+    <div class="field" style="margin-top:8px"><label>メモ（社内）</label><textarea data-m="notes">${esc(p.notes||'')}</textarea></div>
+  </div>
+  <div class="card"><h2>物件情報</h2><div class="grid2" id="pForm">${FIELDS.map(([k,l,t])=>fieldInput(k,l,t,p.data[k],false,'')).join('')}</div>
+  <div class="row" style="margin-top:12px"><button class="btn" id="saveInfo">保存する</button>
+  ${EC.can('admin','manager')?'<button class="btn danger sm right" id="delProp">この物件を削除</button>':''}</div></div>`;
+  $('#saveInfo').onclick = async () => {
+    const data = Object.assign({}, p.data, readForm('#pForm'));
+    for (const k of Object.keys(data)) if (data[k]==null) delete data[k];
+    p.data = data; if (data.name) p.name = data.name;
+    document.querySelectorAll('#mgForm [data-m], [data-m="notes"]').forEach(el => p[el.dataset.m] = el.value || null);
+    if (await saveProp(p, ['data','name','status','route','owner_name','next_action','due_date','notes'])){ await log(p.id,'物件情報を更新'); toast('保存しました'); render(); }
+  };
+  const del = $('#delProp'); if (del) del.onclick = async () => {
+    if (!confirm('この物件と資料をすべて削除します。元に戻せません。よろしいですか？')) return;
+    const { error } = await EC.supabase.from('sh_properties').delete().eq('id', p.id);
+    if (error) return toast('削除できませんでした：'+error.message,'bad');
+    await loadAll(); CUR=null; render(); toast('削除しました');
+  };
+}
+function dAssess(b,p,a,canDecide){
+  const cf = (a.cfAll||[]);
+  b.innerHTML = `
+  <div class="card">
+    <h2>振り分け</h2>
+    <p>アプリの候補：${trackTag(a.candidate)}</p>
+    <ul class="reason">${a.reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+    ${a.warnings.map(w=>`<div class="alert warn">${esc(w)}</div>`).join('')}
+    ${a.missing.length?`<div class="alert info">足りない数字：${esc(a.missing.join('、'))}</div>`:''}
+    ${!a.ready?`<div class="alert info">判断チェックの必須項目が ${a.reqTotal-a.reqDone} 件残っています：${esc(a.reqLeft.join('、'))}</div>`:'<div class="alert ok">判断チェックの必須項目はすべて確認済みです。</div>'}
+    <div class="row" style="margin-top:8px">
+      <label>決定：<select id="trackSel" ${canDecide?'':'disabled'}>${TRACKS.map(t=>`<option ${p.track===t?'selected':''}>${t}</option>`).join('')}</select></label>
+      <input id="trackReason" placeholder="決めた理由" value="${esc(p.track_reason||'')}" style="flex:1;min-width:200px" ${canDecide?'':'disabled'}>
+      ${canDecide?'<button class="btn" id="saveTrack">決定を保存</button>':'<span class="muted">決定は部門長以上が行います</span>'}
+    </div>
+    ${p.track_decided_by?`<p class="muted">決定：${esc(p.track_decided_by)}（${new Date(p.track_decided_at).toLocaleString('ja-JP')}）</p>`:''}
+    <div class="row" style="margin-top:8px">
+      <label><input type="checkbox" id="stockChk" ${p.is_stock?'checked':''}> 販売ストックに入れる（既存のお客様へすぐ出せる状態にする）</label>
+      <label>販売価格（税抜）：<input id="salePrice" value="${p.sale_price||''}" style="width:150px">円</label>
+      <button class="btn sec sm" id="saveStock">保存</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>数字（すべて税抜）</h2>
+    <table>
+      <tr><th>項目</th><th class="num">値</th><th>説明</th></tr>
+      <tr><td>売値（手数料込）</td><td class="num">${yen(a.P)}</td><td class="muted">手数料は売値の${pct(S.fee_rate,0)}で計算</td></tr>
+      <tr><td>FIT残り期間の売電総額</td><td class="num">${yen(a.totFit)}</td><td class="muted">劣化 年${pct(S.degradation,1)}</td></tr>
+      <tr><td>FIT内の手取り</td><td class="num">${yen(a.netFit)}</td><td class="muted">経費 年${man(a.opex)}、${S.pcs_year}年目にパワコン ${man(a.pcs)}</td></tr>
+      <tr><td><b>価格比率</b></td><td class="num"><b>${pct(a.ratio)}</b></td><td class="muted">売値 ÷ 売電総額</td></tr>
+      <tr><td>回収限界ライン</td><td class="num">${pct(a.limit)}</td><td class="muted">これ以下ならFIT内で回収</td></tr>
+      <tr><td>目標IRRライン（${pct(S.irr_target,0)}）</td><td class="num">${pct(a.line6)}</td><td class="muted">これ以下ならFIT内だけで目標IRR</td></tr>
+      <tr><td>FIT内回収</td><td class="num">${esc(a.fitJudge||'―')}</td><td class="muted">${a.gapFit!=null?(a.gapFit>=0?'余裕 ':'不足 ')+man(Math.abs(a.gapFit)):''}${a.payback?`・約${a.payback.toFixed(1)}年で回収`:''}</td></tr>
+      <tr><td>IRR（FIT期間のみ）</td><td class="num">${pct(a.irrFit)}</td><td></td></tr>
+      <tr><td>IRR（卒FIT後${S.post_fit_years}年・${S.post_fit_price}円込み）</td><td class="num">${pct(a.irrAll)}</td><td></td></tr>
+      <tr><td>目標IRRになる価格（手数料込）</td><td class="num">${yen(a.price6)}</td><td class="muted">FIT期間のみなら ${man(a.price6Fit)}</td></tr>
+      <tr><td><b>当社の買取額の目安</b></td><td class="num"><b>${yen(a.buy)}</b></td><td class="muted">年間売電 × 掛け率${pct(a.buyRate,0)} × 残り${a.years?a.years.toFixed(1):'―'}年</td></tr>
+      <tr><td>ReFort後の買取額の目安</td><td class="num">${yen(a.buyAfter)}</td><td class="muted">格付け ${a.rankAfter||a.rank||'B'}・売電 +${(p.grade||{}).uplift||0}%</td></tr>
+    </table>
+    ${cf.length?`<h3>年ごとの手取り（売値で買った場合の目安）</h3><div style="overflow:auto"><table><tr>${cf.map((c,i)=>`<th class="num">${i+1}年目</th>`).join('')}</tr><tr>${cf.map(c=>`<td class="num">${man(c)}</td>`).join('')}</tr></table></div>`:''}
+    <p class="muted">前提は「判断基準の設定」で変えられます。法人税・土地の売却価値は含みません。</p>
+  </div>`;
+  if (canDecide) $('#saveTrack').onclick = async () => {
+    p.track = $('#trackSel').value; p.track_reason = $('#trackReason').value || null;
+    p.track_decided_by = EC.me.full_name||EC.me.email; p.track_decided_at = new Date().toISOString();
+    if (p.track==='販売' && !p.is_stock) p.is_stock = true;
+    if (await saveProp(p, ['track','track_reason','track_decided_by','track_decided_at','is_stock'])){ await log(p.id,'振り分けを決定',{track:p.track, reason:p.track_reason, candidate:a.candidate}); toast('振り分けを保存しました'); render(); }
+  };
+  $('#saveStock').onclick = async () => {
+    p.is_stock = $('#stockChk').checked; p.sale_price = toNum($('#salePrice').value);
+    if (await saveProp(p, ['is_stock','sale_price'])){ await log(p.id,'販売ストックを更新',{is_stock:p.is_stock, sale_price:p.sale_price}); toast('保存しました'); render(); }
+  };
+}
+function dGrade(b,p,a){
+  const g = p.grade||{}, d=p.data||{}, hv = d.voltage==='高圧'||d.voltage==='特別高圧';
+  const items = (S.grade_items||[]).filter(it=>!it.hv_only||hv);
+  b.innerHTML = `
+  <div class="card">
+    <h2>格付け（現状とReFort後）</h2>
+    <p class="muted">各項目を4段階で採点します。「ReFort後」は、ReFortで直した場合の見込みです（ハザード・事故歴などは上限があります）。未採点の項目があると、格付けはBとして買取額を計算します。</p>
+    <table id="gTable">
+      <tr><th>項目</th><th class="num">配点</th><th>現状</th><th>ReFort後</th><th class="num">ReFortで上がる上限</th></tr>
+      ${items.map(it=>{ const r=(g.items||{})[it.id]||{}; return `<tr><td>${esc(it.label)}</td><td class="num">${it.max}</td>
+        <td><select data-g="${it.id}" data-w="now">${LEVELS.map(([v,l])=>`<option value="${v}" ${r.now===v?'selected':''}>${l}</option>`).join('')}</select></td>
+        <td><select data-g="${it.id}" data-w="after">${LEVELS.map(([v,l])=>`<option value="${v}" ${r.after===v?'selected':''}>${v?l:'（現状のまま）'}</option>`).join('')}</select></td>
+        <td class="num">${pct(it.refort_cap??1,0)}</td></tr>`; }).join('')}
+    </table>
+    <div class="row" style="margin-top:10px">
+      <label>ReFort後の売電の増加：<input id="uplift" value="${esc(g.uplift||'')}" style="width:70px">%</label>
+      <span class="muted">発電量シミュレーションの増加分の8割程度を目安に入力</span>
+    </div>
+    <h3>一発不合格（当てはまれば見送り）</h3>
+    ${(S.knockouts||[]).map(k=>`<label style="display:block"><input type="checkbox" data-ko="${esc(k)}" ${(g.knockouts||[]).includes(k)?'checked':''}> ${esc(k)}</label>`).join('')}
+    <div class="row" style="margin-top:12px"><button class="btn" id="saveGrade">保存する</button>
+      <span>現状 <b>${a.score==null?'未採点':a.score+'点・'+a.rank}</b>（未採点 ${a.gradeUnset}/${a.gradeTotal}）　→　ReFort後 <b>${a.scoreAfter==null?'―':a.scoreAfter+'点・'+a.rankAfter}</b></span></div>
+  </div>
+  <div class="card"><h2>買取額への影響</h2>
+    <table><tr><th></th><th>格付け</th><th class="num">掛け率</th><th class="num">年間売電</th><th class="num">買取額の目安</th></tr>
+    <tr><td>現状のまま</td><td>${a.rank||'B（仮）'}</td><td class="num">${pct(a.buyRate,0)}</td><td class="num">${man(a.rev)}</td><td class="num"><b>${oku(a.buy)}</b></td></tr>
+    <tr><td>ReFort後</td><td>${a.rankAfter||a.rank||'B（仮）'}</td><td class="num">${pct((S.base_rate||0.5)*((S.rank_coef||{})[a.rankAfter||a.rank||'B']||1),0)}</td><td class="num">${man(a.rev*(1+(toNum(g.uplift)||0)/100))}</td><td class="num"><b>${oku(a.buyAfter)}</b></td></tr>
+    </table>
+    ${a.buy!=null&&a.buyAfter!=null?`<p>ReFortで買取額は <b>${oku(a.buyAfter-a.buy)}</b> 上がります。ReFortの工事費がこれより安ければ、売主の手取りが増えます。</p>`:''}
+  </div>`;
+  $('#saveGrade').onclick = async () => {
+    const items = {}; document.querySelectorAll('[data-g]').forEach(el=>{ items[el.dataset.g]=items[el.dataset.g]||{}; if (el.value) items[el.dataset.g][el.dataset.w]=el.value; });
+    const knockouts = [...document.querySelectorAll('[data-ko]')].filter(x=>x.checked).map(x=>x.dataset.ko);
+    p.grade = {items, knockouts, uplift: toNum($('#uplift').value)};
+    if (await saveProp(p,['grade'])){ await log(p.id,'格付けを更新'); toast('保存しました'); render(); }
+  };
+}
+function dChecks(b,p,a){
+  const hv = p.data.voltage==='高圧'||p.data.voltage==='特別高圧';
+  const items = (S.check_items||[]).filter(it=>!it.hv_only||hv), ck=p.checks||{}, nt=(p.checks||{})._notes||{};
+  b.innerHTML = `<div class="card"><h2>判断チェック（この情報がそろえば判断できる）</h2>
+    <p class="muted">必須の項目がすべて「確認済」で「問題あり」が無ければ、判断できる状態です。項目そのものは「判断基準の設定」で増やしたり外したりできます。</p>
+    <table><tr><th>項目</th><th>必須</th><th>状態</th><th>メモ</th></tr>
+    ${items.map(it=>`<tr><td>${esc(it.label)}</td><td>${it.required?'必須':''}</td>
+      <td><select data-c="${it.id}">${['未確認','確認済','問題あり'].map(s=>`<option ${(ck[it.id]||'未確認')===s?'selected':''}>${s}</option>`).join('')}</select></td>
+      <td><input data-cn="${it.id}" value="${esc(nt[it.id]||'')}" style="width:100%"></td></tr>`).join('')}
+    </table>
+    <div class="row" style="margin-top:10px"><button class="btn" id="saveChecks">保存する</button><span>${a.reqDone}/${a.reqTotal} 確認済 ${a.ready?'<span class="tag t-ok">判断できる</span>':''}</span>
+    <button class="btn sec right" onclick="showChatwork('${p.id}')">足りない資料の取り寄せ指示文を作る</button></div></div>`;
+  $('#saveChecks').onclick = async () => {
+    const c = {_notes:{}}; document.querySelectorAll('[data-c]').forEach(el=>c[el.dataset.c]=el.value); document.querySelectorAll('[data-cn]').forEach(el=>{ if(el.value) c._notes[el.dataset.cn]=el.value; });
+    p.checks = c; if (await saveProp(p,['checks'])){ await log(p.id,'判断チェックを更新'); toast('保存しました'); render(); }
+  };
+}
+async function dFiles(b,p){
+  b.innerHTML = `<div class="card"><h2>資料</h2><p class="muted">追加の資料は「取り込み」でこの物件を登録先に選ぶと、読み取った内容を反映できます。</p>
+  <button class="btn sec" onclick="INTAKE={files:[],text:'',target:'${p.id}',result:null,busy:false};CUR=null;go('intake');INTAKE.target='${p.id}';render()">この物件に資料を追加する</button>
+  <div id="fl" style="margin-top:10px"><span class="spinner"></span>読み込み中…</div></div>`;
+  const { data } = await EC.supabase.from('sh_files').select('*').eq('property_id', p.id).order('created_at',{ascending:false});
+  (data||[]).forEach(f=>FILE_TEXT[f.id]=f.text_content);
+  $('#fl').innerHTML = (data||[]).length ? `<table><tr><th>資料</th><th>登録日</th><th></th></tr>${data.map(f=>`<tr><td>${esc(f.file_name)} <span class="muted">${f.size_bytes?Math.round(f.size_bytes/1024)+'KB':''}</span></td><td>${new Date(f.created_at).toLocaleDateString('ja-JP')}</td><td>${f.storage_path?`<button class="btn gray sm" onclick="openFile('${esc(f.storage_path)}')">開く</button>`:(f.text_content?`<button class="btn gray sm" onclick="showText('${f.id}')">見る</button>`:'')}</td></tr>`).join('')}</table>` : '<p class="muted">資料はまだありません。</p>';
+}
+async function openFile(path){
+  const { data, error } = await EC.supabase.storage.from('secondary-hub').createSignedUrl(path, 300);
+  if (error) return toast('開けませんでした：'+error.message,'bad'); window.open(data.signedUrl,'_blank');
+}
+const FILE_TEXT = {};
+function showText(id){ const t = FILE_TEXT[id]||''; modal(`<h2>貼り付けた文章</h2><pre class="copy">${esc(t)}</pre><button class="btn gray" onclick="closeModal()">閉じる</button>`); }
+async function dLog(b,p){
+  b.innerHTML = '<div class="card"><h2>履歴</h2><div id="lg"><span class="spinner"></span></div></div>';
+  const { data } = await EC.supabase.from('sh_log').select('*').eq('property_id',p.id).order('at',{ascending:false}).limit(100);
+  $('#lg').innerHTML = (data||[]).map(l=>`<div class="small" style="padding:4px 0;border-bottom:1px solid var(--line)">${new Date(l.at).toLocaleString('ja-JP')}　${esc(l.user_email||'')}　<b>${esc(l.action)}</b> ${l.detail?'<span class="muted">'+esc(JSON.stringify(l.detail)).slice(0,160)+'</span>':''}</div>`).join('') || '<p class="muted">履歴はまだありません。</p>';
+}
+
+/* ---------------- 資料を出す ---------------- */
+function dDocs(b,p,a){
+  const canOut = EC.can('admin','manager');
+  b.innerHTML = `<div class="card"><h2>販売用の資料（段階別）</h2>
+    <p class="muted">早い段階ほど情報を伏せます。売主・仲介会社・当社の仕入れ値は、どの段階にも出ません。販売価格は「査定・振り分け」で設定した販売価格（税抜）を使います。${p.sale_price?'':'<b style="color:var(--bad)">販売価格が未設定です。</b>'}</p>
+    <table><tr><th>段階</th><th>出す相手</th><th>出す情報</th><th></th></tr>
+    <tr><td>第1段階：物件紹介（1枚）</td><td>投資家・既存のお客様</td><td>都道府県・市町村、規模、FIT、販売価格、利回り、格付け</td><td><button class="btn sm" ${canOut?'':'disabled'} onclick="openDoc('${p.id}',1)">出す</button></td></tr>
+    <tr><td>第2段階：概要書</td><td>関心を示した方（秘密保持の後）</td><td>＋所在地、設備、売電実績、土地</td><td><button class="btn sm" ${canOut?'':'disabled'} onclick="openDoc('${p.id}',2)">出す</button></td></tr>
+    <tr><td>第3段階：詳細資料</td><td>購入を検討する方</td><td>＋収支表、IRR、格付けの内訳、ReFort前後、リスク</td><td><button class="btn sm" ${canOut?'':'disabled'} onclick="openDoc('${p.id}',3)">出す</button></td></tr>
+    </table>${canOut?'':'<p class="muted">社外向けの資料は部門長以上が出せます。</p>'}</div>
+  <div class="card"><h2>社内向け</h2><div class="row">
+    <button class="btn sec" onclick="openDoc('${p.id}',0)">一次査定レポート</button>
+    <button class="btn sec" onclick="showChatwork('${p.id}')">窓口への指示文（Chatwork用）</button></div></div>`;
+}
+function docShell(title, body){
+  return `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>${esc(title)}</title><style>
+  body{font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;color:#1d2a33;margin:0;padding:28px 36px;font-size:12.5px}
+  h1{font-size:20px;margin:0 0 4px;color:#123f33} .sub{color:#5b6b76;margin-bottom:16px}
+  h2{font-size:14px;border-left:4px solid #0f6e4f;padding-left:8px;margin:18px 0 8px}
+  table{border-collapse:collapse;width:100%} th,td{border:1px solid #d5dde2;padding:6px 8px;text-align:left} th{background:#f0f5f3;width:30%}
+  td.num{text-align:right} .big{display:flex;gap:10px;margin:10px 0} .big div{flex:1;border:1px solid #d5dde2;border-radius:8px;padding:10px} .big b{display:block;font-size:18px;color:#0f6e4f}
+  .foot{margin-top:22px;color:#5b6b76;font-size:11px;border-top:1px solid #d5dde2;padding-top:8px} .pb{page-break-after:always}
+  @media print{.noprint{display:none} body{padding:10mm}}
+  </style></head><body><div class="noprint" style="margin-bottom:12px"><button onclick="print()">印刷・PDFで保存</button></div>${body}</body></html>`;
+}
+function buyerView(p){
+  // 買主目線：販売価格で買った場合
+  const q = JSON.parse(JSON.stringify(p)); q.data = Object.assign({}, p.data, {price: p.sale_price||null, price_tax:'税別'});
+  const s0 = S.fee_rate; S.fee_rate = 0; const a = assess(q); S.fee_rate = s0; return a;
+}
+function stageBody(p, stage){
+  const d = p.data||{}, a = assess(p), b = buyerView(p);
+  const rank = a.rank ? a.rank+'ランク' : '査定中';
+  const prev = [d.prefecture, (d.city||'').replace(/(郡).*/,'$1')].filter(Boolean).join(' ');
+  let h = `<h1>${stage===1?'太陽光発電所 物件紹介':stage===2?'太陽光発電所 物件概要書':'太陽光発電所 詳細資料'}</h1>
+  <div class="sub">物件番号 ${shortId(p.id)}　｜　株式会社アースコム　｜　${new Date().toLocaleDateString('ja-JP')}</div>
+  <div class="big"><div>販売価格（税抜）<b>${p.sale_price?oku(p.sale_price):'ご相談'}</b></div><div>表面利回り<b>${b.surface?pct(b.surface):'―'}</b></div><div>FIT残り<b>${a.years?a.years.toFixed(1)+'年':'―'}</b></div><div>当社格付け<b>${rank}</b></div></div>
+  <h2>物件の概要</h2><table>
+  <tr><th>所在地</th><td>${stage===1?esc(prev||'―'):esc(d.address||prev)}</td></tr>
+  <tr><th>区分</th><td>${esc(d.voltage||'―')}${d.lots?'（'+d.lots+'区画）':''}</td></tr>
+  <tr><th>規模</th><td>AC ${num(d.kw_ac,1)}kW ／ DC ${num(d.kw_dc,1)}kW</td></tr>
+  <tr><th>FIT単価・期間</th><td>${esc(d.fit_price||'―')}円/kWh（税別）・${esc(d.fit_end||'―')}まで</td></tr>
+  <tr><th>年間売電収入（税抜）</th><td>${man(a.rev)}${a.revEstimated?'（想定）':(d.revenue_period?'（'+esc(d.revenue_period)+'の実績）':'')}</td></tr>`;
+  if (stage>=2) h += `
+  <tr><th>連系日</th><td>${esc(d.interconnection_date||'―')}</td></tr>
+  <tr><th>パネル</th><td>${esc(d.panel||'―')}${d.panel_count?'　'+num(d.panel_count)+'枚':''}</td></tr>
+  <tr><th>パワコン</th><td>${esc(d.pcs||'―')}${d.pcs_count?'　'+num(d.pcs_count)+'台':''}</td></tr>
+  <tr><th>遠隔監視</th><td>${esc(d.monitoring||'―')}</td></tr>
+  <tr><th>土地</th><td>${num(d.land_area,2)}㎡　${esc(d.land_category||'')}　${esc(d.land_right||'')}</td></tr>
+  ${stage>=2&&d.facility_ids?`<tr><th>設備ID</th><td>${esc((d.facility_ids||[]).join('、'))}</td></tr>`:''}`;
+  h += `</table>`;
+  if (d.sales_points) h += `<h2>この物件のポイント</h2><p>${esc(d.sales_points).replace(/\n/g,'<br>')}</p>`;
+  if (stage===3){
+    h += `<h2>収支の見通し（販売価格で購入した場合・税抜）</h2><table>
+    <tr><th>FIT残り期間の売電総額</th><td class="num">${yen(b.totFit)}</td></tr>
+    <tr><th>FIT内の手取り（経費・パワコン交換費用を差引）</th><td class="num">${yen(b.netFit)}</td></tr>
+    <tr><th>FIT期間内の回収</th><td class="num">${b.payback?'約'+b.payback.toFixed(1)+'年で回収':'―'}</td></tr>
+    <tr><th>IRR（FIT期間のみ）</th><td class="num">${pct(b.irrFit)}</td></tr>
+    <tr><th>IRR（卒FIT後${S.post_fit_years}年・${S.post_fit_price}円/kWh込み）</th><td class="num">${pct(b.irrAll)}</td></tr></table>
+    ${(b.cfAll||[]).length?`<h2>年ごとの手取りの目安</h2><table><tr>${b.cfAll.slice(0,12).map((c,i)=>`<th style="width:auto">${i+1}年目</th>`).join('')}</tr><tr>${b.cfAll.slice(0,12).map(c=>`<td class="num">${man(c)}</td>`).join('')}</tr></table>`:''}
+    <h2>当社の格付け</h2><p>現状 ${a.score==null?'査定中':a.score+'点（'+a.rank+'ランク）'}${a.scoreAfter!=null&&a.scoreAfter!==a.score?'　→　ReFort実施後 '+a.scoreAfter+'点（'+a.rankAfter+'ランク）':''}</p>
+    ${d.risks_public?`<h2>リスクと対策</h2><p>${esc(d.risks_public).replace(/\n/g,'<br>')}</p>`:''}`;
+  }
+  h += `<div class="foot">数字は資料と当社の前提（劣化年${pct(S.degradation,1)}、経費、パワコン交換費用など）にもとづく目安で、将来の収益を保証するものではありません。${stage===1?'詳細は秘密保持のお手続きの後にご案内します。':''}　株式会社アースコム</div>`;
+  return h;
+}
+function internalBody(p){
+  const d=p.data||{}, a=assess(p);
+  return `<h1>一次査定レポート（社内用）</h1><div class="sub">${esc(p.name)}　${shortId(p.id)}　${new Date().toLocaleDateString('ja-JP')}　作成：${esc(EC.me.full_name||EC.me.email)}</div>
+  <h2>結論</h2><p>アプリの候補：<b>${esc(a.candidate)}</b>${p.track!=='未判定'?'　／　決定：<b>'+esc(p.track)+'</b>（'+esc(p.track_reason||'')+'）':''}</p><ul>${a.reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+  ${a.warnings.length?`<h2>注意点</h2><ul>${a.warnings.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+  <h2>物件</h2><table>${FIELDS.filter(([k])=>d[k]!=null&&d[k]!=='').map(([k,l])=>`<tr><th>${esc(l)}</th><td>${esc(Array.isArray(d[k])?d[k].join('、'):d[k])}</td></tr>`).join('')}</table>
+  <h2>数字（税抜）</h2><table>
+  <tr><th>売値（手数料込）</th><td class="num">${yen(a.P)}</td></tr><tr><th>年間売電</th><td class="num">${yen(a.rev)}${a.revEstimated?'（仮計算）':''}</td></tr>
+  <tr><th>価格比率／回収限界／目標IRRライン</th><td class="num">${pct(a.ratio)}／${pct(a.limit)}／${pct(a.line6)}</td></tr>
+  <tr><th>FIT内回収</th><td class="num">${esc(a.fitJudge||'―')}</td></tr>
+  <tr><th>IRR（FITのみ／卒FIT込み）</th><td class="num">${pct(a.irrFit)}／${pct(a.irrAll)}</td></tr>
+  <tr><th>目標IRRになる価格（手数料込）</th><td class="num">${yen(a.price6)}</td></tr>
+  <tr><th>当社の買取額の目安（現状／ReFort後）</th><td class="num">${yen(a.buy)}／${yen(a.buyAfter)}</td></tr>
+  <tr><th>格付け（現状／ReFort後）</th><td class="num">${a.score==null?'未採点':a.score+'点・'+a.rank}／${a.scoreAfter==null?'―':a.scoreAfter+'点・'+a.rankAfter}</td></tr></table>
+  <h2>判断チェック</h2><p>必須 ${a.reqDone}/${a.reqTotal} 確認済。残り：${esc(a.reqLeft.join('、')||'なし')}${a.problems.length?'　／　問題あり：'+esc(a.problems.join('、')):''}</p>
+  ${p.notes?`<h2>メモ</h2><p>${esc(p.notes).replace(/\n/g,'<br>')}</p>`:''}
+  <div class="foot">社外秘。前提：手数料${pct(S.fee_rate,0)}、劣化年${pct(S.degradation,1)}、目標IRR${pct(S.irr_target,0)}、卒FIT後${S.post_fit_years}年・${S.post_fit_price}円。法人税・土地の売却価値は含みません。</div>`;
+}
+function openDoc(id, stage){
+  const p = PROPS.find(x=>x.id===id); if (!p) return;
+  if (stage>0 && !p.sale_price && !confirm('販売価格が未設定です。「ご相談」と表示して出しますか？')) return;
+  const w = window.open('', '_blank'); if (!w) return toast('ポップアップを許可してください','warn');
+  const title = stage===0 ? '一次査定レポート_'+p.name : ['','物件紹介','概要書','詳細資料'][stage]+'_'+shortId(p.id);
+  w.document.write(docShell(title, stage===0 ? internalBody(p) : stageBody(p, stage))); w.document.close();
+  log(p.id, stage===0?'一次査定レポートを出力':`第${stage}段階の資料を出力`);
+}
+function showChatwork(id){
+  const p = PROPS.find(x=>x.id===id); const d=p.data||{}, a=assess(p);
+  const hv = d.voltage==='高圧'||d.voltage==='特別高圧';
+  const items = (S.check_items||[]).filter(it=>!it.hv_only||hv), ck=p.checks||{};
+  const req = items.filter(i=>i.required && ck[i.id]!=='確認済').map(i=>'・'+i.label);
+  const opt = items.filter(i=>!i.required && ck[i.id]!=='確認済').map(i=>'・'+i.label);
+  const due = p.due_date || '';
+  const t = `[info][title]【指示】${p.name} 二次資料の取り寄せ[/title]${p.owner_name||'担当者'}さん
+
+お疲れさまです。
+下記の案件で、資料の取り寄せをお願いします。
+
+■案件
+・${d.address||[d.prefecture,d.city].filter(Boolean).join('')}
+・${d.voltage||''} AC${num(d.kw_ac,1)}kW／DC${num(d.kw_dc,1)}kW、FIT${d.fit_price||'―'}円
+・売値：${d.price?num(d.price)+'円（'+(d.price_tax||'')+'）':'未確認'}
+
+■一次査定の結果
+【${a.candidate}】
+${a.reasons.map(x=>'・'+x).join('\n')}
+
+[hr]
+
+【必須資料】
+${req.join('\n')||'・なし'}
+
+【あれば取り寄せる資料】
+${opt.join('\n')||'・なし'}
+${a.warnings.length?'\n【確認事項】\n'+a.warnings.map(x=>'・'+x).join('\n'):''}
+
+[hr]
+
+■注意点
+・当社の希望価格は、まだ伝えないでください（社長判断待ち）
+・「買う」とは言わず、「資料を見て検討します」と伝えてください
+
+■期限と報告
+・期限：${due||'（期限を入れてください）'}
+・完了条件：必須資料がすべてそろい、確認事項に回答がある状態
+・期限に間に合わないと分かった時点で、すぐに報告してください
+
+よろしくお願いします。[/info]`;
+  modal(`<h2>窓口への指示文（Chatwork用）</h2><p class="muted">判断チェックで「確認済」になっていない項目から作っています。</p><pre class="copy" id="cwText">${esc(t)}</pre>
+  <div class="row"><button class="btn" onclick="navigator.clipboard.writeText($('#cwText').textContent).then(()=>toast('コピーしました'))">コピー</button><button class="btn gray" onclick="closeModal()">閉じる</button></div>`);
+}
+function modal(html){ $('#modalHost').innerHTML = `<div class="modal" onclick="if(event.target===this)closeModal()"><div class="box">${html}</div></div>`; }
+function closeModal(){ $('#modalHost').innerHTML=''; }
+
+/* ---------------- 販売ストック ---------------- */
+function renderStock(m){
+  const rows = PROPS.filter(p=>p.is_stock || p.track==='販売').map(p=>({p,a:assess(p),b:buyerView(p)}));
+  m.innerHTML = `<div class="card"><h2>販売ストック</h2>
+  <p class="muted">既存のお客様や投資家にすぐ出せる物件です。チェックを入れてまとめて「物件紹介」を出せます（売主・仕入れ値は出ません）。物件をストックに入れるには、物件の「査定・振り分け」で設定します。</p>
+  <div style="overflow:auto"><table><tr><th></th><th>物件番号</th><th>エリア</th><th>区分</th><th class="num">DC</th><th class="num">FIT残り</th><th class="num">販売価格（税抜）</th><th class="num">表面利回り</th><th class="num">IRR（卒FIT込）</th><th>格付け</th><th>状況</th></tr>
+  ${rows.map(({p,a,b})=>`<tr><td><input type="checkbox" class="stk" value="${p.id}"></td><td><a href="#" onclick="openProp('${p.id}');return false">${shortId(p.id)}</a><div class="muted">${esc(p.name)}</div></td><td>${esc((p.data.prefecture||'')+' '+(p.data.city||''))}</td><td>${esc(p.data.voltage||'')}</td><td class="num">${num(p.data.kw_dc,1)}kW</td><td class="num">${a.years?a.years.toFixed(1)+'年':'―'}</td><td class="num">${p.sale_price?oku(p.sale_price):'<span style="color:var(--bad)">未設定</span>'}</td><td class="num">${pct(b.surface)}</td><td class="num">${pct(b.irrAll)}</td><td>${a.rank||'―'}</td><td>${esc(p.status)}</td></tr>`).join('')||'<tr><td colspan="11" class="muted">販売ストックはまだありません</td></tr>'}
+  </table></div>
+  <div class="row" style="margin-top:10px"><button class="btn" id="bulk" ${EC.can('admin','manager')?'':'disabled'}>チェックした物件の「物件紹介」をまとめて出す</button></div></div>`;
+  $('#bulk').onclick = () => {
+    const ids=[...document.querySelectorAll('.stk:checked')].map(x=>x.value); if (!ids.length) return toast('物件を選んでください','warn');
+    const w = window.open('','_blank'); if (!w) return toast('ポップアップを許可してください','warn');
+    w.document.write(docShell('物件紹介', ids.map((id,i)=>`<div class="${i<ids.length-1?'pb':''}">${stageBody(PROPS.find(p=>p.id===id),1)}</div>`).join(''))); w.document.close();
+  };
+}
+
+/* ---------------- 自社保有の進捗 ---------------- */
+function renderOwn(m){
+  const own = PROPS.filter(p=>(p.track!=='未判定'?p.track:assess(p).candidate)==='自社保有').map(p=>({p,a:assess(p)}));
+  const kw = arr => arr.reduce((s,{p})=>s+(toNum(p.data.kw_dc)||0),0);
+  const got = own.filter(x=>x.p.status==='取得済み'), nego = own.filter(x=>x.p.status==='交渉中'), cand = own.filter(x=>!['取得済み','交渉中','見送り'].includes(x.p.status));
+  const tgt = toNum(S.own_target_kw)||0, rev = got.reduce((s,{a})=>s+(a.rev||0),0);
+  m.innerHTML = `<div class="card"><h2>${esc(S.own_target_label||'自社発電所の増加')}</h2>
+  <div class="kpis">
+    <div class="kpi"><span>目標</span><b>${tgt?num(tgt)+'kW':'未設定'}</b><span>「判断基準の設定」で入力</span></div>
+    <div class="kpi"><span>取得済み</span><b>${num(kw(got),1)}kW</b><span>${got.length}件・年間売電 ${man(rev)}</span></div>
+    <div class="kpi"><span>交渉中</span><b>${num(kw(nego),1)}kW</b><span>${nego.length}件</span></div>
+    <div class="kpi"><span>候補（自社保有）</span><b>${num(kw(cand),1)}kW</b><span>${cand.length}件</span></div>
+  </div>
+  ${tgt?`<div style="margin-top:12px"><div class="bar"><i style="width:${Math.min(100,kw(got)/tgt*100)}%"></i></div><p class="muted">達成率 ${pct(kw(got)/tgt,0)}（交渉中まで入れると ${pct((kw(got)+kw(nego))/tgt,0)}）</p></div>`:''}
+  </div>
+  <div class="card"><h2>自社保有の物件</h2><table><tr><th>物件</th><th>状況</th><th class="num">DC</th><th class="num">FIT残り</th><th class="num">売値</th><th class="num">当社の買取額の目安</th><th>判断材料</th></tr>
+  ${own.map(({p,a})=>`<tr class="click" onclick="openProp('${p.id}')"><td>${esc(p.name)}<div class="muted">${p.track==='自社保有'?'決定済み':'候補'}</div></td><td>${esc(p.status)}</td><td class="num">${num(p.data.kw_dc,1)}kW</td><td class="num">${a.years?a.years.toFixed(1)+'年':'―'}</td><td class="num">${oku(a.P)}</td><td class="num">${oku(a.buy)}</td><td>${a.reqDone}/${a.reqTotal}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">自社保有の物件はまだありません</td></tr>'}</table></div>`;
+}
+
+/* ---------------- 判断基準の設定 ---------------- */
+function renderSettings(m){
+  const admin = EC.can('admin'), dis = admin?'':'disabled';
+  const nf = (k,l,unit,step) => `<div class="field"><label>${l}</label><input data-s="${k}" value="${S[k]??''}" ${dis}> <span class="muted">${unit||''}</span></div>`;
+  m.innerHTML = `<div class="card"><h2>判断基準の設定</h2>
+  <p class="muted">運用しながら判断基準を育てるための画面です。変更すると、すべての物件の査定と振り分け候補がすぐに計算し直されます。${admin?'':'<b>変更できるのは管理者（社長）のみです。</b>'}</p>
+  <h3>買取額と振り分け</h3><div class="grid2">
+    ${nf('base_rate','基準掛け率（0.5＝50％）')}${nf('irr_target','目標IRR（0.06＝6％）')}${nf('own_min_fit_years','自社保有の条件：FIT残り年数','年以上')}
+    ${nf('refort_gap','ReFort後に判断：発電量が標準より何割低いか（0.2＝2割）')}${nf('expected_yield','標準発電量','kWh/kW（DC）')}${nf('fee_rate','紹介手数料（0.03＝3％）')}
+    ${nf('own_target_kw','今期の自社発電所の増加目標','kW（DC）')}<div class="field"><label>目標の名前</label><input data-s="own_target_label" value="${esc(S.own_target_label||'')}" ${dis}></div>
+  </div>
+  <h3>格付けと掛け率</h3><div class="grid2">
+    ${['S','A','B','C'].map(r=>`<div class="field"><label>${r}ランク：最低点／係数</label><input data-rm="${r}" value="${(S.rank_min||{})[r]??''}" style="width:45%" ${dis}> <input data-rc="${r}" value="${(S.rank_coef||{})[r]??''}" style="width:45%" ${dis}></div>`).join('')}
+  </div>
+  <h3>収支の前提</h3><div class="grid2">
+    ${nf('degradation','劣化（年・0.005＝0.5％）')}${nf('post_fit_price','卒FIT後の売電単価','円/kWh')}${nf('post_fit_years','卒FIT後の年数','年')}
+    ${nf('opex_lv_per_kw','経費：低圧','円/kW（AC）・年')}${nf('opex_hv_per_kw','経費：高圧','円/kW（AC）・年')}${nf('opex_hv_min','経費：高圧の最低額','円/年')}
+    ${nf('pcs_lv_per_kw','パワコン交換：低圧','円/kW（AC）')}${nf('pcs_hv_per_kw','パワコン交換：高圧','円/kW（AC）')}${nf('pcs_year','パワコン交換の時期','年目')}${nf('tax_rate','消費税率（0.1＝10％）')}
+  </div>
+  <h3>判断チェックの項目（この情報があれば判断できる）</h3>
+  <table id="ckTable"><tr><th>項目</th><th>必須</th><th>高圧のみ</th><th></th></tr>
+  ${(S.check_items||[]).map((it,i)=>`<tr><td><input data-ci="${i}" data-f="label" value="${esc(it.label)}" style="width:100%" ${dis}></td><td><input type="checkbox" data-ci="${i}" data-f="required" ${it.required?'checked':''} ${dis}></td><td><input type="checkbox" data-ci="${i}" data-f="hv_only" ${it.hv_only?'checked':''} ${dis}></td><td>${admin?`<button class="btn gray sm" onclick="S.check_items.splice(${i},1);renderSettings($('#main'))">外す</button>`:''}</td></tr>`).join('')}
+  </table>${admin?`<button class="btn sec sm" style="margin-top:6px" onclick="S.check_items.push({id:'c'+Date.now(),label:'新しい項目',required:false});renderSettings($('#main'))">＋ 項目を追加</button>`:''}
+  <h3>一発不合格の条件</h3>
+  <textarea id="koText" ${dis}>${esc((S.knockouts||[]).join('\n'))}</textarea><p class="muted">1行に1つ。物件の「格付け・ReFort」でチェックできるようになります。</p>
+  ${admin?'<button class="btn" id="saveSet">設定を保存する</button>':''}</div>`;
+  if (!admin) return;
+  $('#saveSet').onclick = async () => {
+    const n = {...S};
+    document.querySelectorAll('[data-s]').forEach(el=>{ const k=el.dataset.s; n[k] = k==='own_target_label' ? el.value : toNum(el.value); });
+    n.rank_min={...S.rank_min}; n.rank_coef={...S.rank_coef};
+    document.querySelectorAll('[data-rm]').forEach(el=>n.rank_min[el.dataset.rm]=toNum(el.value));
+    document.querySelectorAll('[data-rc]').forEach(el=>n.rank_coef[el.dataset.rc]=toNum(el.value));
+    n.check_items = (S.check_items||[]).map((it,i)=>({...it,
+      label: $(`[data-ci="${i}"][data-f="label"]`).value,
+      required: $(`[data-ci="${i}"][data-f="required"]`).checked,
+      hv_only: $(`[data-ci="${i}"][data-f="hv_only"]`).checked}));
+    n.knockouts = $('#koText').value.split('\n').map(x=>x.trim()).filter(Boolean);
+    const { error } = await EC.supabase.from('sh_settings').upsert({id:1, settings:n, updated_at:new Date().toISOString(), updated_by:EC.me.email});
+    if (error) return toast('保存できませんでした：'+error.message,'bad');
+    S = n; await log(null,'判断基準を変更',{by:EC.me.email}); toast('判断基準を保存しました'); render();
+  };
+}
+
+/* ---------------- 起動 ---------------- */
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.v));
+EC.guard({ app: APP_ID, name: 'セカンダリー物件ハブ', allow: ['admin','manager','sales','field'] }).then(async me => {
+  EC.mountBadge('#userBadge');
+  $('#main').innerHTML = '<div class="card"><span class="spinner"></span>読み込み中…</div>';
+  await loadAll(); render();
+});
+</script>
+</body>
+</html>
