@@ -70,6 +70,13 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .user-menu button{width:100%;text-align:left;padding:10px 12px;border-radius:7px;font-size:14px;display:flex;gap:8px;align-items:center}
 .user-menu button:hover{background:var(--bg)}
 
+/* 同期表示 */
+.live{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;color:#bfe9cf;background:rgba(47,191,113,.14);padding:6px 12px;border-radius:999px;white-space:nowrap}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--green-b);box-shadow:0 0 0 0 rgba(47,191,113,.6);animation:pulse 2s infinite}
+.live.off{color:#f6d6a8;background:rgba(242,163,58,.16)}
+.live.off i{background:var(--amber);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(47,191,113,.55)}70%{box-shadow:0 0 0 7px rgba(47,191,113,0)}100%{box-shadow:0 0 0 0 rgba(47,191,113,0)}}
+@media(max-width:900px){.live{padding:5px 9px;font-size:11.5px}}
 /* ===== サイドバー ===== */
 .side{position:fixed;top:calc(var(--top) + env(safe-area-inset-top,0px));bottom:0;left:0;width:var(--side);background:var(--navy2);padding:14px 10px;display:flex;flex-direction:column;gap:4px;z-index:40}
 .nav{display:flex;align-items:center;gap:14px;padding:13px 16px;border-radius:9px;color:#d9e1e8;font-size:15px;font-weight:500;width:100%;text-align:left}
@@ -403,6 +410,7 @@ body.ro #newCycleBtn{display:none}
     <span class="co">EARTHCOM</span><span class="sep"></span><span class="app">環境整備点検</span>
   </div>
   <div class="sp"></div>
+  <div class="live off" id="liveBadge"><i></i><span>接続中…</span></div>
   <div class="user hidden" id="userBox">
     <button class="user" id="userBtn" aria-haspopup="true">
       <span class="av" id="userAv">?</span>
@@ -767,7 +775,6 @@ let view = 'home';      // home / summary / actions / photos
 let seg = 'inspect';    // ホーム右パネル：inspect / summary
 let editMode = false;
 let photoTargetItemNo = null;
-let saveTimers = {};
 let pending = 0;
 /* 入力できるのは係長以上（権限管理画面で 管理者／マネージャー のロール）。それ以外は閲覧のみ */
 const EDIT_ROLES = ['admin','manager'];
@@ -897,14 +904,15 @@ $('createCycleGo').onclick = async ()=>{
   $('cycleSelect').value=name; curCycle=name; await loadCycleRows();
 };
 
-async function loadCycleRows(){
+async function loadCycleRows(silent){
   const {data,error} = await sb.from(TABLE).select('*').eq('cycle',curCycle).order('sort_order');
-  if(error){alert('読み込みエラー：'+error.message);return;}
+  if(error){ if(!silent) alert('読み込みエラー：'+error.message); return; }
   rows = data||[];
   rows.sort((a,b)=>DEPT_ORDER.indexOf(a.department)-DEPT_ORDER.indexOf(b.department));
   if(!curDept || !rows.some(r=>r.department===curDept)) curDept = rows[0]?.department||null;
-  openMemos.clear();
-  renderAll();
+  if(!silent) openMemos.clear();
+  if(silent) safeRender(); else renderAll();
+  if(!channel) subscribeLive();
 }
 
 /* ================= 画面切替 ================= */
@@ -986,7 +994,7 @@ function renderDateCard(){
   $('deptDate').disabled = !canEdit;
   $('dateNote').textContent = row.department+' の点検日';
 }
-$('deptDate').onchange = e=>{ if(!canEdit) return; const row=curRow(); if(!row)return; row.inspection_date=e.target.value||null; queueSave(row); };
+$('deptDate').onchange = e=>{ if(!canEdit) return; const row=curRow(); if(!row)return; row.inspection_date=e.target.value||null; saveCols(row,{inspection_date:row.inspection_date}); };
 
 function renderCounts(){
   let lost=0, ph=0;
@@ -1157,29 +1165,32 @@ function renderPhotos(){
 
 /* ================= 操作 ================= */
 function curRow(){ return rows.find(r=>r.department===curDept); }
-function refresh(row){ renderDept(); renderChips(); renderKpis(); renderRates(); renderCounts(); queueSave(row); }
+function renderLocal(){ renderDept(); renderChips(); renderKpis(); renderRates(); renderCounts(); }
 window.setEval = (no,val)=>{
   if(!canEdit) return;
   const row=curRow(); const it=row.items.find(i=>i.no===no); if(!it)return;
   it.eval = (it.eval===val)? null : val;
   if((val==='x'||val==='B'||val==='C') && it.eval===val) openMemos.add(no);  // 失点時はコメント欄を開く
-  refresh(row);
+  renderLocal();
+  patchItem(row, no, {eval: it.eval});
 };
-window.setMemo = (no,val)=>{ if(!canEdit) return; const row=curRow(); const it=row.items.find(i=>i.no===no); if(it){it.memo=val; queueSave(row);} };
+window.setMemo = (no,val)=>{ if(!canEdit) return; const row=curRow(); const it=row.items.find(i=>i.no===no); if(it){ it.memo=val; patchItem(row, no, {memo: val}); } };
 window.toggleMemo = no=>{
   const row=curRow(); const it=row.items.find(i=>i.no===no);
   if(openMemos.has(no) && !(it&&it.memo)) openMemos.delete(no); else openMemos.add(no);
   renderDept();
   const ta=document.querySelector('#it'+no+' .memo textarea'); if(ta) ta.focus();
 };
-window.setHw = (key,val)=>{ if(!canEdit) return; const row=curRow(); row[key]=val; queueSave(row); };
+window.setHw = (key,val)=>{ if(!canEdit) return; const row=curRow(); row[key]=val; saveCols(row,{[key]:val}); };
 window.toggleEdit = ()=>{ if(!canEdit) return; editMode=!editMode; renderDept(); };
 window.editItem = (no,key,val)=>{
   if(!canEdit) return;
   const row=curRow(); const it=row.items.find(i=>i.no===no); if(!it)return;
   it[key] = key==='pts'? (Number(val)||0) : val;
-  if(key==='type') it.eval=null;
-  refresh(row);
+  const patch = {[key]: it[key]};
+  if(key==='type'){ it.eval=null; patch.eval=null; }
+  renderLocal();
+  patchItem(row, no, patch);
 };
 window.delItem = no=>{
   if(!canEdit) return;
@@ -1188,13 +1199,15 @@ window.delItem = no=>{
   row.items = row.items.filter(i=>i.no!==no);
   row.items.forEach((it,idx)=>it.no=idx+1);
   openMemos.clear();
-  refresh(row);
+  renderLocal();
+  saveItemsGuarded(row);
 };
 window.addItem = ()=>{
   if(!canEdit) return;
   const row=curRow();
   row.items.push({no:row.items.length+1,cat:'規律',text:'新しいチェック項目',pts:5,inspector:'社長',type:'ox',eval:null,memo:'',photos:[]});
-  refresh(row);
+  renderLocal();
+  saveItemsGuarded(row);
 };
 window.showLightbox = url=>{ $('lightboxImg').src=url; $('lightbox').style.display='flex'; };
 
@@ -1212,11 +1225,8 @@ $('photoInput').addEventListener('change', async e=>{
       const {error} = await sb.storage.from(BUCKET).upload(path, blob, {contentType:'image/jpeg'});
       if(error) throw error;
       const {data} = sb.storage.from(BUCKET).getPublicUrl(path);
-      it.photos = it.photos||[];
-      it.photos.push({url:data.publicUrl, path});
+      await rpcRow(row, 'kankyo_add_photo', {p_id:row.id, p_no:it.no, p_photo:{url:data.publicUrl, path}});
     }
-    await saveRow(row);
-    renderDept(); renderCounts();
   }catch(err){
     showSave('写真の保存に失敗：'+err.message, false, true);
     setTimeout(hideSave, 4000);
@@ -1229,8 +1239,11 @@ window.delPhoto = async (no,pi)=>{
   const row=curRow(); const it=row.items.find(i=>i.no===no); if(!it)return;
   const p=it.photos[pi];
   it.photos.splice(pi,1);
-  renderDept(); renderCounts(); queueSave(row);
-  if(p&&p.path) sb.storage.from(BUCKET).remove([p.path]);
+  renderDept(); renderCounts();
+  if(p&&p.path){
+    await rpcRow(row, 'kankyo_del_photo', {p_id:row.id, p_no:no, p_path:p.path});
+    sb.storage.from(BUCKET).remove([p.path]);
+  }
 };
 function slug(s){ return (s||'').replace(/[^\w\-]+/g,'_').slice(0,60) || 'x'; }
 function compressImage(file){
@@ -1250,22 +1263,115 @@ function compressImage(file){
   });
 }
 
-/* ================= 保存 ================= */
-function queueSave(row){
-  showSave('保存中…',false);
-  if(!saveTimers[row.department]) pending++;
-  clearTimeout(saveTimers[row.department]);
-  saveTimers[row.department]=setTimeout(()=>{ saveTimers[row.department]=null; pending--; saveRow(row); }, 700);
+/* ================= 保存（複数端末の同時入力に対応） =================
+   ・採点／コメント／項目編集は「その1項目だけ」をサーバー側で書き換える（kankyo_patch_item）
+     → 別のタブレットが同じ部署の別項目を入力していても上書きしない
+   ・写真は1枚単位で追加・削除（kankyo_add_photo / kankyo_del_photo）
+   ・宿題・点検日はその列だけ更新
+   ・項目の追加・削除だけは配列全体を書くため、他端末の更新と衝突したら最新を読み直す
+   ・他の端末の入力は Realtime で即時に反映 */
+const queues = {};   // 部署行ごとに書き込みを直列化
+const rowPending = {};  // 部署行ごとの未完了の書き込み数（自分の書き込み中は他端末の通知で画面を戻さない）
+function enqueue(row, fn){
+  pending++; rowPending[row.id]=(rowPending[row.id]||0)+1; showSave('保存中…',false);
+  const q = (queues[row.id]||Promise.resolve()).then(fn).catch(err=>{
+    showSave('保存に失敗：'+(err.message||err),false,true); setTimeout(hideSave,4000);
+    loadCycleRows(true);   // 失敗時は最新状態に戻す
+  }).finally(()=>{
+    pending--; rowPending[row.id]--;
+    if(pending===0 && $('saveText').textContent==='保存中…'){ showSave('保存しました',true); setTimeout(()=>{ if(pending===0) hideSave(); },1500); }
+  });
+  queues[row.id]=q; return q;
 }
-async function saveRow(row){
-  const {error} = await sb.from(TABLE).update({
-    items:row.items, homework:row.homework, prev_homework:row.prev_homework,
-    inspection_date:row.inspection_date, updated_at:new Date().toISOString()
-  }).eq('id',row.id);
-  if(error){ showSave('保存に失敗：'+error.message,false,true); setTimeout(hideSave,4000); return; }
-  showSave('保存しました',true); setTimeout(hideSave,1500);
-  if(view!=='home') renderView();
+function rpcRow(row, fn, args){
+  return enqueue(row, async ()=>{
+    const {data,error} = await sb.rpc(fn, args);
+    if(error) throw error;
+    const r = Array.isArray(data)? data[0] : data;
+    if(r) applyServerRow(r, true);
+  });
 }
+function patchItem(row, no, patch){ return rpcRow(row, 'kankyo_patch_item', {p_id:row.id, p_no:no, p_patch:patch}); }
+function saveCols(row, cols){
+  return enqueue(row, async ()=>{
+    const {data,error} = await sb.from(TABLE).update({...cols, updated_at:new Date().toISOString()}).eq('id',row.id).select().single();
+    if(error) throw error;
+    applyServerRow(data, true);
+  });
+}
+function saveItemsGuarded(row){
+  const items = JSON.parse(JSON.stringify(row.items)), since = row.updated_at;
+  return enqueue(row, async ()=>{
+    const {data,error} = await sb.from(TABLE).update({items, updated_at:new Date().toISOString()})
+      .eq('id',row.id).eq('updated_at',since).select();
+    if(error) throw error;
+    if(!data || !data.length){
+      alert('他の端末で同じ部署が更新されていたため、最新の内容を読み込みました。\nお手数ですが、項目の追加・削除をもう一度行ってください。');
+      await loadCycleRows(true); return;
+    }
+    applyServerRow(data[0], true);
+  });
+}
+
+/* サーバーの最新行を画面に反映 */
+function applyServerRow(r, own){
+  if(!r || r.cycle!==curCycle) return;
+  const i = rows.findIndex(x=>x.id===r.id);
+  if(i<0){ rows.push(r); rows.sort((a,b)=>DEPT_ORDER.indexOf(a.department)-DEPT_ORDER.indexOf(b.department)); }
+  else {
+    if(!own && rowPending[r.id]>0) return;   // 自分の保存結果に最新が含まれて返ってくる
+    if(!own && rows[i].updated_at && r.updated_at && r.updated_at < rows[i].updated_at) return;   // 古い通知は無視
+    rows[i] = r;
+  }
+  safeRender();
+}
+/* 入力中（コメント・宿題を書いている途中）は描き直さず、入力欄を離れたら反映 */
+let needRender=false;
+function typing(){ const a=document.activeElement; return a && (a.tagName==='TEXTAREA' || (a.tagName==='INPUT' && a.type!=='file')) && $('appView').contains(a); }
+function safeRender(){
+  if(typing()){ needRender=true; return; }
+  needRender=false;
+  const y=window.scrollY;
+  renderKpis(); renderChips(); renderRates(); renderDateCard(); renderPanel(); renderCounts(); renderView();
+  window.scrollTo(0,y);
+}
+document.addEventListener('focusout', ()=>setTimeout(()=>{ if(needRender && !typing()) safeRender(); }, 250));
+
+/* ================= リアルタイム同期 ================= */
+let channel=null, liveOk=false, pollTimer=null;
+function subscribeLive(){
+  if(channel){ sb.removeChannel(channel); channel=null; }
+  channel = sb.channel('kankyo-live')
+    .on('postgres_changes', {event:'*', schema:'public', table:TABLE}, p=>{
+      if(p.eventType==='DELETE'){ loadCycleRows(true); return; }
+      const r=p.new||{};
+      if(!cycles.some(c=>c.cycle===r.cycle)){ refreshCycleList(); }
+      if(r.cycle===curCycle) applyServerRow(r, false);
+    })
+    .subscribe(status=>{ liveOk = status==='SUBSCRIBED'; renderLive(); });
+  clearInterval(pollTimer);
+  pollTimer = setInterval(()=>{ if(!liveOk && !pending && !document.hidden && curCycle) loadCycleRows(true); }, 20000);
+}
+async function refreshCycleList(){
+  const {data} = await sb.from(TABLE).select('cycle,inspection_date').order('updated_at',{ascending:false});
+  const seen=new Map(); (data||[]).forEach(r=>{ if(!seen.has(r.cycle)) seen.set(r.cycle,r.inspection_date); });
+  cycles=[...seen.entries()].map(([cycle,d])=>({cycle,inspection_date:d})).sort((a,b)=>b.cycle.localeCompare(a.cycle,'ja',{numeric:true}));
+  renderCycleSelect(); if(curCycle) $('cycleSelect').value=curCycle;
+}
+function renderLive(){
+  const el=$('liveBadge'); if(!el) return;
+  el.classList.toggle('off', !liveOk);
+  el.querySelector('span').textContent = liveOk ? '同時入力OK' : '再接続中…';
+  el.title = liveOk ? '他のタブレットの入力がリアルタイムで反映されます' : '接続が切れています。自動で再接続します';
+}
+/* タブレットのスリープ復帰・タブ切替から戻ったら最新を取り直す */
+document.addEventListener('visibilitychange', ()=>{
+  if(document.hidden || !curCycle) return;
+  loadCycleRows(true);
+  if(!liveOk) subscribeLive();
+});
+window.addEventListener('online', ()=>{ if(curCycle){ loadCycleRows(true); subscribeLive(); } });
+
 function showSave(t,ok,err){ const p=$('savePill'); p.style.display='flex'; p.classList.toggle('saved',!!ok); p.classList.toggle('err',!!err); $('saveText').textContent=t; }
 function hideSave(){ $('savePill').style.display='none'; }
 
