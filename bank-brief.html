@@ -309,6 +309,19 @@ body.meet-on{overflow:hidden}
   #meet .mt,#meet .mf{padding-left:14px;padding-right:14px}
   #meet .mb{padding:6px 16px 20px;justify-content:flex-start}
 }
+.kpibar{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.kpibar div{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--na);border-radius:6px;padding:8px 14px;font-size:13px;color:var(--sub)}
+.kpibar b{display:block;font-size:24px;color:var(--ink)}
+.kpibar .good{border-left-color:var(--good)} .kpibar .warn{border-left-color:var(--warn)} .kpibar .bad{border-left-color:var(--bad)}
+table.pr td{vertical-align:top} table.pr td:first-child{white-space:nowrap} .pill{white-space:nowrap}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px} .two textarea{min-height:52px}
+@media(max-width:900px){.two{grid-template-columns:1fr}} table.pr input{width:76px}
+.vlist{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.vlist button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;font:inherit}
+.vlist button.on{border-color:var(--ai);box-shadow:0 0 0 2px var(--ai-soft)}
+details.paste{margin-top:10px} details.paste summary{cursor:pointer;color:var(--ai);font-weight:700;font-size:14px}
+.modal .box.savebox{display:block;height:auto;max-height:86vh;width:min(860px,100%)}
+#meet .cmp2{display:grid;grid-template-columns:1fr 1fr;gap:18px} #meet .cmp2 .card{margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -318,8 +331,8 @@ body.meet-on{overflow:hidden}
   <span class="meta" id="hdrMeta">試算表・決算書を読み取り、銀行目線で分析して説明資料をつくる</span>
   <div class="right">
     <button class="btn meet sm" onclick="openMeeting()">面談モード</button>
-    <button class="btn ghost sm" onclick="saveJSON()">分析を保存</button>
-    <label class="btn ghost sm" style="cursor:pointer">保存データを開く<input type="file" accept=".json" hidden onchange="loadJSON(this)"></label>
+    <button class="btn ghost sm" onclick="cloudSave()">分析を保存</button>
+    <button class="btn ghost sm" onclick="openSaves()">保存データを開く</button>
   </div>
   <nav class="prog" id="prog" aria-label="分析の進み具合"></nav>
 </header>
@@ -434,11 +447,15 @@ const STEPS = [
   { t: "改善計画と想定問答", d: "改善の試算と説明の作成" },
   { t: "プレゼン資料を出力", d: "PowerPoint・Chatwork" },
   { t: "長期計画を読み込む", d: "長期事業構想書のPDF", grp: "長期事業計画" },
-  { t: "計画を判断する", d: "点検・崩れたときの試算・所見" }
+  { t: "計画を判断する", d: "点検・崩れたときの試算・所見" },
+  { t: "お約束の達成状況", d: "判定・要因と対策・100億検算", grp: "金融機関へのお約束" },
+  { t: "前期決算との比較", d: "プラス3つ以上とマイナス" },
+  { t: "良い報告・悪い報告", d: "各3つと数字の訂正" },
+  { t: "訪問後の議事録", d: "質問・宿題・次回まで" }
 ];
 function stepDone(i) {
   const loaded = sortedDocs().length > 0;
-  return [false, loaded, loaded && !!S.confirmed, loaded && !!S.confirmed, !!S.analysis, !!S.exported, !!S.plan, !!S.planAnalysis][i];
+  return [false, loaded, loaded && !!S.confirmed, loaded && !!S.confirmed, !!S.analysis, !!S.exported, !!S.plan, !!S.planAnalysis, bankDone(8), bankDone(9), bankDone(10), bankDone(11)][i];
 }
 function renderProgress() {
   const el = $("prog"); if (!el) return;
@@ -466,7 +483,8 @@ function go(i) { S.step = i; render(); window.scrollTo({ top: 0 }); }
 function render() {
   if (S.step >= 6 && !canPlan()) S.step = 1;
   renderNav();
-  [null, step1, step2, step3, step4, step5, step6, step7][S.step]();
+  ensureBank();
+  [null, step1, step2, step3, step4, step5, step6, step7, step8, step9, step10, step11][S.step]();
 }
 
 /* =========================================================
@@ -475,19 +493,22 @@ function render() {
 function step1() {
   $("main").innerHTML = `
   <h2>資料を読み込む</h2>
-  <p class="lead">試算表や決算書のPDFを入れると、AIが勘定科目を読み取ります。前期の決算書と今期の試算表を一緒に入れると、推移も比較できます。</p>
+  <p class="lead">試算表や決算書を入れると、AIが勘定科目を読み取ります。PDFのほか、スマホで撮った写真、画面のスクリーンショット、Excel・CSV、貼り付けたテキストも読めます。前期の決算書と今期の試算表を一緒に入れると、推移と前期比較ができます。</p>
   <div class="grid2">
     <div><label class="f">会社名</label><input class="t" value="${esc(S.company)}" oninput="S.company=this.value;renderNav()"></div>
     <div><label class="f">訪問先の金融機関</label><input class="t" placeholder="例：○○銀行 越谷支店" value="${esc(S.bank)}" oninput="S.bank=this.value;renderNav()"></div>
     <div><label class="f">訪問日</label><input class="t" type="date" value="${esc(S.visitDate)}" oninput="S.visitDate=this.value;renderNav()"></div>
     <div><label class="f">事業の概要（AIが分析の前提として使います）</label><textarea class="t" oninput="S.business=this.value">${esc(S.business)}</textarea></div>
   </div>
-  <h3>PDFを追加</h3>
+  <h3>資料を追加</h3>
   <div class="drop" id="drop" tabindex="0" role="button" onclick="$('fileIn').click()" onkeydown="if(event.key==='Enter')$('fileIn').click()">
-    <strong>ここにPDFをドロップ、またはクリックして選択</strong><br>
-    <span class="hint">複数ファイルをまとめて入れられます。スキャンした画像のPDFにも対応しています。</span>
-    <input type="file" id="fileIn" accept="application/pdf" multiple hidden onchange="addFiles(this.files);this.value=''">
+    <strong>ここにファイルをドロップ、またはクリックして選択</strong><br>
+    <span class="hint">PDF（スキャンも可）・写真（JPG・PNG）・Excel・CSV・テキストに対応。複数ファイルをまとめて入れられます。</span>
+    <input type="file" id="fileIn" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,.heic,.heif,.xlsx,.xlsm,.xls,.csv,.txt,.tsv,text/plain,text/csv" multiple hidden onchange="addFiles(this.files);this.value=''">
   </div>
+  <details class="paste"><summary>テキストを貼り付けて読み取る</summary>
+    <textarea class="t" id="pasteIn" style="min-height:120px;margin-top:8px" placeholder="会計ソフトやメールからコピーした試算表・決算書の数字を貼り付けてください"></textarea>
+    <button class="btn sm" style="margin-top:8px" onclick="addPastedText()">この内容を資料に加える</button></details>
   <div class="doclist" id="doclist"></div>
   <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
     <button class="btn primary" onclick="readAll()" ${S.docs.some(d => d.status === "wait" || d.status === "err") ? "" : "disabled"}>AIで読み取る</button>
@@ -522,10 +543,15 @@ function setDoc(id, key, v) {
 function removeDoc(id) { S.docs = S.docs.filter(d => d.id !== id); if (S.targetId === id) S.targetId = null; step1(); }
 function addFiles(files) {
   S.confirmed = false; S.exported = false;
-  [...files].filter(f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")).forEach(f => {
+  const skipped = [];
+  [...files].forEach(f => {
+    const ft = fileKind(f);
+    if (ft === "heic") { skipped.push(f.name + "（HEICはJPGに変換してください）"); return; }
+    if (ft === "other") { skipped.push(f.name); return; }
     const kind = /決算|申告|financial/i.test(f.name) ? "決算書" : "試算表";
-    S.docs.push({ id: "d" + Date.now() + Math.random().toString(36).slice(2, 6), name: f.name, kind, period_end: "", months: kind === "決算書" ? 12 : null, pl: {}, bs: {}, notes: [], status: "wait", msg: "", file: f });
+    S.docs.push({ id: "d" + Date.now() + Math.random().toString(36).slice(2, 6), name: f.name, ftype: ft, kind, period_end: "", months: kind === "決算書" ? 12 : null, pl: {}, bs: {}, notes: [], status: "wait", msg: "", file: f });
   });
+  if (skipped.length) toast("読めない形式のため外しました：" + skipped.join("、"));
   step1();
 }
 
@@ -574,12 +600,27 @@ function extractPrompt(d) {
 科目の意味：cogs=売上原価, sga=販管費, officer_comp=役員報酬, op=営業利益, nonop_inc=営業外収益, interest=支払利息, nonop_exp=営業外費用, ordinary=経常利益, pretax=税引前利益, suspense=仮払金+立替金, officer_recv=役員等への貸付金, tangible=有形固定資産, intangible=無形固定資産, investments=投資その他の資産, payables=買掛金+支払手形, st_loans=短期借入金, cur_lt_loans=1年内返済予定長期借入金, lt_loans=長期借入金, officer_loans=役員借入金, retained=利益剰余金`;
 }
 async function extractDoc(d) {
-  if (!d.file) throw new Error("PDFファイルがありません。もう一度追加してください");
-  const b64 = await fileToBase64(d.file);
-  if (d.file.size > 25 * 1024 * 1024) throw new Error("PDFが大きすぎます（25MBまで）。必要なページだけにしてください");
-  let text = "";
-  try { text = await pdfText(d.file); } catch (e) { }
-  const raw = await callAI({ system: EXTRACT_SYSTEM, prompt: extractPrompt(d), pdfBase64: b64, pdfText: text, maxTokens: 12000 });
+  const ft = d.ftype || "pdf";
+  let raw;
+  if (ft === "text" && d.text && !d.file) {
+    raw = await callAI({ system: EXTRACT_SYSTEM, prompt: extractPrompt(d).replace("このPDFの番号", "") + "\n\n以下は貼り付けられたテキストです（ページ番号は1とします）。\n" + d.text.slice(0, 60000), maxTokens: 12000 });
+  } else {
+    if (!d.file) throw new Error("ファイルがありません。もう一度追加してください");
+    if (d.file.size > 25 * 1024 * 1024) throw new Error("ファイルが大きすぎます（25MBまで）。必要なページだけにしてください");
+    if (ft === "image") {
+      const img = await imageToBase64(d.file);
+      raw = await callAI({ system: EXTRACT_SYSTEM, prompt: extractPrompt(d) + "\n資料は写真またはスクリーンショットです。傾きや影があっても数字を正確に読み、読みにくい数字は notes に書いてください（ページ番号は1とします）。", imageBase64: img.data, imageType: img.type, maxTokens: 12000 });
+    } else if (ft === "excel" || ft === "text") {
+      const txt = ft === "excel" ? await excelText(d.file) : await d.file.text();
+      d.text = txt.slice(0, 60000);
+      raw = await callAI({ system: EXTRACT_SYSTEM, prompt: extractPrompt(d) + "\n\n以下は" + (ft === "excel" ? "Excel" : "テキスト・CSV") + "ファイルの中身です（シートごとに区切っています。ページ番号は1とします）。\n" + d.text, maxTokens: 12000 });
+    } else {
+      const b64 = await fileToBase64(d.file);
+      let text = "";
+      try { text = await pdfText(d.file); } catch (e) { }
+      raw = await callAI({ system: EXTRACT_SYSTEM, prompt: extractPrompt(d), pdfBase64: b64, pdfText: text, maxTokens: 12000 });
+    }
+  }
   const j = parseJSON(raw);
   if (!j || !j.pl) throw new Error("数値を読み取れませんでした。ページの向きや解像度を確認してください");
   d.pl = {}; d.bs = {};
@@ -603,10 +644,12 @@ async function getToken() {
   } catch (e) { }
   return CONFIG.SB_KEY;
 }
-async function callAI({ system, prompt, pdfBase64, pdfText, maxTokens }) {
+async function callAI({ system, prompt, pdfBase64, pdfText, maxTokens, imageBase64, imageType }) {
   const content = pdfBase64
     ? [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: pdfBase64 } }, { type: "text", text: prompt }]
-    : prompt;
+    : imageBase64
+      ? [{ type: "image", source: { type: "base64", media_type: imageType || "image/jpeg", data: imageBase64 } }, { type: "text", text: prompt }]
+      : prompt;
 
   if (CONFIG.MODE === "direct") {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -636,7 +679,7 @@ async function callAI({ system, prompt, pdfBase64, pdfText, maxTokens }) {
   if (!data.text && pdfBase64 && pdfText && pdfText.trim().length > 200) {
     [res, data] = await post({ system, max_tokens: maxTokens, prompt: prompt + "\n\n以下はPDFから抽出したテキストです。\n" + pdfText });
   }
-  if (!pdfBase64 && !data.text) {
+  if (!pdfBase64 && !imageBase64 && !data.text) {
     [res, data] = await post({ system, max_tokens: maxTokens, prompt });
   }
   if (!data.text) {
@@ -1076,7 +1119,7 @@ function demoAnalysis() {
 function step5() {
   const { d } = getTarget();
   if (!d) { $("main").innerHTML = `<h2>プレゼン資料を出力</h2><div class="empty">分析する資料がありません。<br><br><button class="btn primary" onclick="go(1)">資料を読み込む</button></div>`; return; }
-  const titles = ["表紙", "本日のご報告", "今期の要旨", "損益の状況", "財務の状況", "主要財務指標と評価", "当社の強み", "課題とその根拠", "改善計画", "返済能力と資金の見通し", ...(simOn() ? ["改善後の見通し（試算）"] : []), "想定されるご質問への回答", "今後に向けて"];
+  const titles = ["表紙", "本日のご報告", "今期の要旨", "損益の状況", "財務の状況", "主要財務指標と評価", "当社の強み", "課題とその根拠", "改善計画", "返済能力と資金の見通し", ...(simOn() ? ["改善後の見通し（試算）"] : []), ...bankPptTitles(), "想定されるご質問への回答", "今後に向けて"];
   $("main").innerHTML = `
   <h2>プレゼン資料を出力</h2>
   <p class="lead">16:9のPowerPoint（全${titles.length}枚）を作成します。改善シミュレーターを動かしている場合は「改善後の見通し」が加わります。各スライドの「ノート」に、社長が話す内容の要点も入れています。</p>
@@ -1085,7 +1128,7 @@ function step5() {
   <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap">
     <button class="btn primary" onclick="exportPptx()">PowerPointを出力</button>
     <button class="btn" onclick="copyChatwork()">Chatwork用の要約をコピー</button>
-    <button class="btn" onclick="saveJSON()">分析を保存（次回の比較用）</button>
+    <button class="btn" onclick="cloudSave()">分析を保存（次回の比較用）</button>
   </div>`;
 }
 
@@ -1244,6 +1287,49 @@ function exportPptx() {
       { x: 9.2, y: 1.8, w: 3.6, h: 2.3, color: INK, valign: "top", lineSpacingMultiple: 1.25 });
     T(s, "前提\n・売上の増加分は現状の粗利率で利益に上乗せ\n・販管費は売上が増えても増やさない\n・在庫・売掛金の現金化分は現預金に移す\n・純資産は据え置き（控えめに評価）", { x: 9.2, y: 4.3, w: 3.6, h: 2.3, fontSize: 11, color: SUB, valign: "top", lineSpacingMultiple: 1.3 });
     s.addNotes(`打ち手は${simText()}です。` + simRows(d).filter(r => /^経常利益$|債務償還|格付け/.test(r[0])).map(r => `${r[0]}は${r[1]}から${r[2]}になる試算です。`).join(""));
+  }
+
+  // お約束・前期比較・良い報告／悪い報告・訂正
+  ensureBank();
+  {
+    const cr = cmpRows(), cPlus = cr.filter(r => r.eval === "plus").sort((a, b) => mag(b) - mag(a)), cMinus = cr.filter(r => r.eval === "minus").sort((a, b) => mag(b) - mag(a));
+    if (cPlus.length || cMinus.length) {
+      const { base } = cmpDocs();
+      s = base("前期決算との比較", `${docLabel(base)} → ${docLabel(d)}　プラス${cPlus.length}件・マイナス${cMinus.length}件`);
+      const tb = (rs, x, col, ttl) => { T(s, ttl, { x, y: 1.65, w: 6, h: 0.4, fontSize: 16, bold: true, color: col });
+        s.addTable([[hdr("項目"), hdr("前期"), hdr("今期"), hdr("増減")], ...rs.slice(0, 7).map(r => [cell(r.label, { bold: true }), cell(cmpFmt(r, r.prev), { align: "right" }), cell(cmpFmt(r, r.cur), { align: "right", bold: true }), cell(cmpDiffTxt(r), { align: "right", color: col, fontSize: 11 })])],
+          { x, y: 2.1, w: 5.9, colW: [2.1, 1.1, 1.1, 1.6], border: { type: "solid", color: LINE, pt: 0.75 }, rowH: 0.5 }); };
+      tb(cPlus, 0.6, COL.good, "良くなったこと"); tb(cMinus, 6.8, COL.bad, "課題になったこと");
+      s.addNotes([...cPlus.slice(0, 5).map(r => `プラス：${r.label} ${cmpDiffTxt(r)}。${r.cause || ""}${r.next ? "今後は" + r.next : ""}`), ...cMinus.slice(0, 5).map(r => `マイナス：${r.label} ${cmpDiffTxt(r)}。${r.cause || ""}${r.next ? "対策は" + r.next : ""}`)].join("\n"));
+    }
+    const cards = (title, items, col, withAction) => {
+      if (!items.length) return;
+      s = base(title);
+      items.slice(0, 3).forEach((x, i) => {
+        const xx = 0.6 + i * 4.1;
+        s.addShape(pres.shapes.RECTANGLE, { x: xx, y: 1.8, w: 3.85, h: 4.9, fill: { color: "FFFFFF" }, line: { color: LINE, width: 1 } });
+        s.addShape(pres.shapes.RECTANGLE, { x: xx, y: 1.8, w: 3.85, h: 0.12, fill: { color: col }, line: { color: col } });
+        T(s, x.title, { x: xx + 0.25, y: 2.1, w: 3.35, h: 1.1, fontSize: 17, bold: true, valign: "top" });
+        T(s, x.detail || "", { x: xx + 0.25, y: 3.25, w: 3.35, h: withAction ? 1.9 : 3.2, fontSize: 13, valign: "top", color: SUB });
+        if (withAction && x.action) T(s, "対策：" + x.action, { x: xx + 0.25, y: 5.2, w: 3.35, h: 1.3, fontSize: 13, valign: "top", color: col, bold: true });
+      });
+      s.addNotes(items.map(x => `${x.title}。${x.detail || ""}${x.action ? "対策は" + x.action : ""}`).join("\n"));
+    };
+    cards("良いご報告", S.free.good.filter(x => x.title), COL.good, false);
+    cards("課題のご報告", S.free.bad.filter(x => x.title), COL.bad, true);
+    const fx = S.free.fix.filter(x => x.item);
+    if (fx.length) {
+      s = base("数字の訂正", "前回お伝えした数字を、次のとおり訂正いたします");
+      s.addTable([[hdr("項目"), hdr("訂正前"), hdr("訂正後"), hdr("理由")], ...fx.map(x => [cell(x.item, { bold: true }), cell(x.before), cell(x.after, { bold: true, color: AI }), cell(x.reason, { fontSize: 11 })])],
+        { x: 0.6, y: 1.8, w: 12.1, colW: [3, 2, 2, 5.1], border: { type: "solid", color: LINE, pt: 0.75 }, rowH: 0.56 });
+    }
+    const pr = S.promises.filter(p => promiseValue(p, d) !== null);
+    if (pr.length) {
+      s = base("経営計画発表会でのお約束と、いまの数字", "計画と実績の差は、3ヶ月に一度ご報告します");
+      s.addTable([[hdr("お約束"), hdr("最新"), hdr("目標"), hdr("判定")], ...pr.slice(0, 10).map(p => { const j = promiseJudge(p, d); return [cell(p.metric), cell(bf(promiseValue(p, d), 2) + p.unit, { align: "right", bold: true }), cell(bf(promiseTarget(p, d), 2) + p.unit, { align: "right" }), cell(JL[j], { bold: true, color: { good: COL.good, warn: COL.warn, bad: COL.bad, na: COL.na }[j] })]; })],
+        { x: 0.6, y: 1.8, w: 12.1, colW: [6.4, 2.1, 2.1, 1.5], border: { type: "solid", color: LINE, pt: 0.75 }, rowH: 0.46 });
+      s.addNotes(pr.filter(p => ["warn", "bad"].includes(promiseJudge(p, d))).map(p => { const g = S.gaps[p.id] || {}; return `${p.metric}：要因は${g.cause || "（未記入）"}。対策は${g.action || "（未記入）"}。`; }).join("\n"));
+    }
   }
 
   // 11 Q&A
@@ -2015,7 +2101,9 @@ function copyPlanChatwork() {
 const pdfCache = {};
 let SRC = null;
 async function getPdf(d) {
-  if (!d.file || !window.pdfjsLib) return null;
+  if ((d.ftype && d.ftype !== "pdf") || !window.pdfjsLib) return null;
+  if (!d.file) await fetchStored(d);
+  if (!d.file) return null;
   if (!pdfCache[d.id]) pdfCache[d.id] = await pdfjsLib.getDocument({ data: await d.file.arrayBuffer(), ...PDF_OPTS }).promise;
   return pdfCache[d.id];
 }
@@ -2067,6 +2155,7 @@ async function showSource(id, s, k) {
         <button class="btn sm x" onclick="closeSource()">閉じる（Esc）</button></div>
       <div class="vbody" id="srcBody"><canvas id="srcCanvas"></canvas></div>
     </div></div>`;
+  if (d.ftype && d.ftype !== "pdf") { await showNonPdfSource(d, src); return; }
   const loc = await locateSource(d, k);
   if (loc.noFile) {
     $("srcStatus").innerHTML = `<span style="color:var(--warn)">元のPDFがこの画面にありません（保存データから開いたため）。下からPDFを選び直すと、該当ページを表示できます。</span>`;
@@ -2141,6 +2230,18 @@ function meetingSlides() {
     ${x.effect ? `<span class="tag">効果 ${esc(x.effect)}</span>` : ""}${x.deadline ? `<span class="tag">期限 ${esc(x.deadline)}</span>` : ""}${x.kpi ? `<span class="tag">確認する数字 ${esc(x.kpi)}</span>` : ""}</div>`).join("")}</div>` });
   if (simOn()) slides.push({ t: "改善後の見通し", h: `<h2>改善後の見通し（年換算の試算）</h2><table><thead><tr><th>項目</th><th>現状</th><th>改善後</th></tr></thead><tbody>${simRows(d).filter(r => !/格付け/.test(r[0])).map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td class="${r[3] > 1e-9 ? "up" : r[3] < -1e-9 ? "dn" : ""}">${r[2]}</td></tr>`).join("")}</tbody></table>
     <p style="color:#C9D6EA;margin-top:12px">打ち手：${esc(simText())}</p>` });
+  ensureBank();
+  const cr = cmpRows(), cPlus = cr.filter(r => r.eval === "plus").sort((a, b) => mag(b) - mag(a)), cMinus = cr.filter(r => r.eval === "minus").sort((a, b) => mag(b) - mag(a));
+  if (cPlus.length || cMinus.length) { const { base } = cmpDocs(); slides.push({ t: "前期決算との比較", h: `<h2>前期決算との比較</h2><p style="color:#C9D6EA;margin:-6px 0 12px">${esc(docLabel(base))} → ${esc(docLabel(d))}</p><div class="cmp2">
+    <div><h3 style="color:#9FD8C4">良くなったこと</h3>${cPlus.slice(0, 5).map(r => `<div class="card"><h3>${esc(r.label)}</h3><p>${cmpFmt(r, r.prev)} → <b>${cmpFmt(r, r.cur)}</b>　${cmpDiffTxt(r)}</p>${r.cause ? `<p style="color:#C9D6EA">${esc(r.cause)}</p>` : ""}</div>`).join("")}</div>
+    <div><h3 style="color:#F2B8B0">課題になったこと</h3>${cMinus.slice(0, 5).map(r => `<div class="card"><h3>${esc(r.label)}</h3><p>${cmpFmt(r, r.prev)} → <b>${cmpFmt(r, r.cur)}</b>　${cmpDiffTxt(r)}</p>${r.next ? `<p style="color:#C9D6EA">対策：${esc(r.next)}</p>` : ""}</div>`).join("")}</div></div>` }); }
+  const fg = S.free.good.filter(x => x.title), fb = S.free.bad.filter(x => x.title), fx = S.free.fix.filter(x => x.item);
+  if (fg.length) slides.push({ t: "良いご報告", h: `<h2>良いご報告</h2><div class="cards">${fg.map(x => `<div class="card"><h3>${esc(x.title)}</h3><p>${esc(x.detail || "")}</p></div>`).join("")}</div>` });
+  if (fb.length) slides.push({ t: "課題のご報告", h: `<h2>課題のご報告</h2><div class="cards">${fb.map(x => `<div class="card"><h3>${esc(x.title)}</h3><p>${esc(x.detail || "")}</p>${x.action ? `<span class="tag">対策 ${esc(x.action)}</span>` : ""}</div>`).join("")}</div>` });
+  if (fx.length) slides.push({ t: "数字の訂正", h: `<h2>数字の訂正</h2><table><thead><tr><th>項目</th><th>訂正前</th><th>訂正後</th><th>理由</th></tr></thead><tbody>${fx.map(x => `<tr><td>${esc(x.item)}</td><td>${esc(x.before)}</td><td><b>${esc(x.after)}</b></td><td>${esc(x.reason)}</td></tr>`).join("")}</tbody></table>` });
+  slides.push({ t: "お約束の達成状況", h: `<h2>発表会でのお約束と、いまの数字</h2><table><thead><tr><th>お約束</th><th>最新</th><th>目標</th><th>判定</th></tr></thead><tbody>${S.promises.filter(p => promiseValue(p, d) !== null).map(p => { const j = promiseJudge(p, d); return `<tr><td>${esc(p.metric)}</td><td>${bf(promiseValue(p, d), 2)}${p.unit}</td><td>${bf(promiseTarget(p, d), 2)}${p.unit}</td><td class="${j === "good" ? "up" : j === "na" ? "" : "dn"}">${JL[j]}</td></tr>`; }).join("")}</tbody></table>` });
+  const lastV = S.visits.find(v => (v.homework || []).length);
+  if (lastV) slides.push({ t: "前回の宿題へのご回答", h: `<h2>前回いただいた宿題へのご回答</h2><p style="color:#C9D6EA;margin:-6px 0 12px">${esc(lastV.date || "")} ${esc(lastV.bank || "")}</p><div class="cards">${lastV.homework.map(h => `<div class="card"><h3>${esc(h.task)}</h3><span class="tag">${h.done ? "回答済み" : "本日ご回答"}</span></div>`).join("")}</div>` });
   if (A && (A.qa || []).filter(x => x.q).length) slides.push({ t: "ご質問への回答", h: `<h2>ご質問への回答</h2><div>${A.qa.filter(x => x.q).map((x, i) => `<div class="qa" id="qa${i}"><button onclick="this.parentNode.classList.toggle('open')">${esc(x.q)}</button><div class="a">${esc(x.a)}</div></div>`).join("")}</div>` });
   if (A?.closing) slides.push({ t: "今後に向けて", h: `<h2>今後に向けて</h2><p class="lead2">${esc(A.closing)}</p>` });
   return slides;
@@ -2178,10 +2279,615 @@ document.addEventListener("keydown", e => {
   else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); meetGo(MEET.i - 1); }
 });
 
+/* =========================================================
+   金融機関へのお約束（手順8〜11）
+   8 お約束の達成状況／9 前期決算との比較／10 良い報告・悪い報告／11 訪問後の議事録
+   単位は億円（％・年・倍・件・MWを除く）
+   ========================================================= */
+const OKU = v => n(v) === null ? null : v / 1e8;
+const bf = (v, d = 1) => (n(v) === null ? "—" : v === Infinity ? "計算不能" : Number(v).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d }));
+const bf2 = v => bf(v, 2);
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/* 第19期 経営計画発表会（スライド68〜77・85）でお約束した内容 */
+const PROMISE_SEED = [
+  { id: "G-01-1", axis: "成長性", text: "19期経営目標を達成する（売上）", metric: "売上高（年換算）", unit: "億円", dir: "hi", base: 36.72, target: 45.6, floor: null, long: 100, auto: "salesA", src: "S69・70" },
+  { id: "G-01-2", axis: "成長性", text: "19期経営目標を達成する（粗利益）", metric: "粗利益（年換算）", unit: "億円", dir: "hi", base: 13.54, target: 16.23, floor: null, long: 42, auto: "grossA", src: "S69・70" },
+  { id: "G-01-3", axis: "成長性", text: "19期経営目標を達成する（経常利益）", metric: "経常利益（年換算）", unit: "億円", dir: "hi", base: 1.33, target: 4.5, floor: 2.25, long: 11, auto: "ordA", src: "S69・70" },
+  { id: "G-02", axis: "成長性", text: "23期100億円を「事業×単価×件数」に分け、毎月管理する", metric: "事業別計画に対する売上の進み具合", unit: "%", dir: "hi", base: null, target: null, floor: null, long: null, auto: "bizPace", src: "S72・77" },
+  { id: "G-03", axis: "成長性", text: "大型ReFortは提案先200件から年30〜35件を受注する", metric: "高圧ReFortの受注件数（19期累計）", unit: "件", dir: "hi", base: 13, target: null, floor: null, long: 35, auto: null, src: "S73" },
+  { id: "G-04", axis: "成長性", text: "工事を入口に、毎年の収益を積み上げる", metric: "保守管理＋自社発電の売上", unit: "億円", dir: "hi", base: null, target: 3.8, floor: null, long: 6.6, auto: null, src: "S71" },
+  { id: "R-01", axis: "返済の見通し", text: "債務償還年数を第23期に1.6年まで短くする", metric: "債務償還年数", unit: "年", dir: "lo", base: 4.0, target: 1.9, floor: 3.0, long: 1.6, auto: "repayP", src: "S74・77" },
+  { id: "R-02", axis: "返済の見通し", text: "経常利益が計画の半分でも約3.0年に収める", metric: "計画の半分のときの債務償還年数（最新の残高で再計算）", unit: "年", dir: "lo", base: null, target: 3.0, floor: null, long: null, auto: "repayHalf", src: "S75・77" },
+  { id: "R-03", axis: "返済の見通し", text: "利息を払う力を保つ", metric: "利息の支払余力", unit: "倍", dir: "hi", base: 4.7, target: null, floor: null, long: null, auto: "icrP", src: "S74" },
+  { id: "R-04", axis: "返済の見通し", text: "自己資本を厚くする", metric: "自己資本比率", unit: "%", dir: "hi", base: 16.0, target: null, floor: null, long: null, auto: "equityP", src: "S74" },
+  { id: "F-01", axis: "資金", text: "現預金20億円に向けて積み上げ、週次で資金繰りを管理する", metric: "現預金", unit: "億円", dir: "hi", base: 10.71, target: null, floor: null, long: 20, auto: "cashP", src: "S76" },
+  { id: "F-02", axis: "資金", text: "支払3か月分の資金を確保する（長期借入15億円以上）", metric: "緊急支払能力（支払の何か月分）", unit: "か月", dir: "hi", base: null, target: 3, floor: null, long: null, auto: null, src: "S36・76" },
+  { id: "S-01", axis: "社会的価値", text: "今ある発電所を再生し、新しい土地を使わずに再エネを増やす", metric: "再生した発電所の累計容量", unit: "MW", dir: "hi", base: 500, target: null, floor: null, long: null, auto: null, src: "S38・42" },
+  { id: "S-02", axis: "社会的価値", text: "約束した発電量を実測で確かめる", metric: "実測で改善を確認した発電所数（19期累計）", unit: "件", dir: "hi", base: null, target: null, floor: null, long: null, auto: null, src: "S38・39" },
+  { id: "P-01", axis: "報告", text: "計画と実績の差を3ヶ月に一度、社長が自ら報告する。良い数字も、そうでない数字も同じように伝える", metric: "19期に報告した四半期の数", unit: "回", dir: "hi", base: null, target: 4, floor: null, long: null, auto: "reports", src: "S77・85" }
+];
+const BIZ_SEED = [
+  { name: "ReFort 高圧", n23: 35, p23: 0.8, n19: null, p19: null, actN: null, actS: null },
+  { name: "ReFort 低圧", n23: 120, p23: 0.07, n19: null, p19: null, actN: null, actS: null },
+  { name: "低圧系統用蓄電池", n23: 80, p23: 0.25, n19: null, p19: null, actN: null, actS: null },
+  { name: "新設太陽光（リエネ・エナジー向け低圧）", n23: 100, p23: 0.141, n19: 100, p19: null, actN: null, actS: null },
+  { name: "セカンダリー発電所販売", n23: 24, p23: 0.5, n19: null, p19: null, actN: null, actS: null }
+];
+function ensureBank() {
+  if (!Array.isArray(S.promises) || !S.promises.length) S.promises = JSON.parse(JSON.stringify(PROMISE_SEED));
+  S.gaps = S.gaps || {};
+  if (!Array.isArray(S.biz) || !S.biz.length) S.biz = JSON.parse(JSON.stringify(BIZ_SEED));
+  S.cmpNotes = S.cmpNotes || {};
+  S.cmpExtra = S.cmpExtra || [];
+  S.free = S.free || { good: [], bad: [], fix: [] };
+  ["good", "bad", "fix"].forEach(k => { S.free[k] = S.free[k] || []; });
+  while (S.free.good.length < 3) S.free.good.push({ title: "", detail: "" });
+  while (S.free.bad.length < 3) S.free.bad.push({ title: "", detail: "", action: "" });
+  S.visits = S.visits || [];
+}
+
+/* ---------- お約束の自動計算（スライド74の式にそろえる） ---------- */
+function bankNums(d) {
+  if (!d) return null;
+  const p = d.pl, b = d.bs, f = 12 / (d.months || 12);
+  const A = k => n(p[k]) === null ? null : p[k] * f / 1e8;
+  const debt = (z(b.st_loans) + z(b.cur_lt_loans) + z(b.lt_loans) + z(b.bonds)) / 1e8;
+  const cash = z(b.cash) / 1e8, dep = z(p.depreciation) * f / 1e8, tax = z(p.tax) * f / 1e8;
+  const ordA = A("ordinary"), intA = A("interest");
+  const cf = ordA === null ? null : ordA + dep - tax;
+  return { debt, cash, dep, tax, ordA, intA, salesA: A("sales"), grossA: n(p.gross) !== null ? A("gross") : (n(p.sales) !== null && n(p.cogs) !== null ? (p.sales - p.cogs) * f / 1e8 : null), cf,
+    repay: debt <= 0 ? 0 : cf === null ? null : cf <= 0 ? Infinity : Math.max(0, debt - cash) / cf,
+    icr: !intA ? null : (z(ordA) + intA) / intA,
+    equity: !z(b.total_assets) ? null : z(b.net_assets) / b.total_assets * 100 };
+}
+function planOrd() { const p = S.promises.find(x => x.id === "G-01-3"); return n(p?.target) ?? 4.5; }
+function repayAt(d, rate) {
+  const x = bankNums(d); if (!x) return null;
+  const cf = planOrd() * rate + x.dep - x.tax;
+  return x.debt <= 0 ? 0 : cf <= 0 ? Infinity : Math.max(0, x.debt - x.cash) / cf;
+}
+function bizTotals() {
+  const plan = S.biz.reduce((a, r) => a + (n(r.n19) !== null && n(r.p19) !== null ? r.n19 * r.p19 : 0), 0);
+  const act = S.biz.reduce((a, r) => a + z(r.actS), 0);
+  return { plan, act, has: plan > 0 && S.biz.some(r => n(r.actS) !== null) };
+}
+function promiseValue(pr, d) {
+  if (!pr.auto) return n(pr.actual);
+  const x = bankNums(d);
+  switch (pr.auto) {
+    case "salesA": return x?.salesA ?? null;
+    case "grossA": return x?.grossA ?? null;
+    case "ordA": return x?.ordA ?? null;
+    case "repayP": return x ? x.repay : null;
+    case "repayHalf": return d ? repayAt(d, 0.5) : null;
+    case "icrP": return x?.icr ?? null;
+    case "equityP": return x?.equity ?? null;
+    case "cashP": return x ? x.cash : null;
+    case "bizPace": { const t = bizTotals(); return t.has ? t.act / t.plan * 100 : null; }
+    case "reports": { const s = new Set(S.visits.map(v => v.period).filter(Boolean)); return s.size || null; }
+  }
+  return null;
+}
+function promiseTarget(pr, d) {
+  if (pr.auto === "bizPace") return d ? Math.round((d.months || 12) / 12 * 100) : null;
+  return n(pr.target);
+}
+function promiseJudge(pr, d) {
+  const v = promiseValue(pr, d), t = promiseTarget(pr, d), fl = n(pr.floor);
+  if (v === null || t === null || Number.isNaN(v)) return "na";
+  const ok = pr.dir === "lo" ? v <= t : v >= t;
+  if (ok) return "good";
+  if (fl !== null && (pr.dir === "lo" ? v <= fl : v >= fl)) return "warn";
+  return "bad";
+}
+const JL = { good: "達成", warn: "注意", bad: "未達", na: "未判定" };
+
+/* ---------- 手順8 お約束の達成状況 ---------- */
+function step8() {
+  ensureBank();
+  const { d } = getTarget();
+  const rows = S.promises.map(pr => ({ pr, v: promiseValue(pr, d), t: promiseTarget(pr, d), j: promiseJudge(pr, d) }));
+  const cnt = k => rows.filter(r => r.j === k).length;
+  const needGap = rows.filter(r => r.j === "warn" || r.j === "bad");
+  const missing = needGap.filter(r => { const g = S.gaps[r.pr.id] || {}; return !(g.cause && g.action && g.owner && g.due); });
+  const x = bankNums(d);
+  $("main").innerHTML = `
+  <h2>お約束の達成状況</h2>
+  <p class="lead">経営計画発表会（スライド68〜77・85）で金融機関にお約束した内容です。財務の数字は、手順2で確定した${d ? `「${esc(docLabel(d))}」` : "資料"}から自動で計算します。注意・未達の項目は、要因と対策を書いてから報告します。</p>
+  ${!d ? `<div class="alert">資料がまだ読み込まれていません。財務の項目は、手順1で試算表を読み込むと自動で埋まります。</div>` : ""}
+  <div class="kpibar">
+    <div class="good"><b>${cnt("good")}</b>達成</div><div class="warn"><b>${cnt("warn")}</b>注意</div><div class="bad"><b>${cnt("bad")}</b>未達</div><div class="na"><b>${cnt("na")}</b>未判定</div>
+  </div>
+  ${missing.length ? `<div class="alert bad">要因と対策がまだ書かれていない項目が ${missing.length} 件あります（${missing.map(r => r.pr.id).join("、")}）。金融機関への報告の前に記入してください。</div>` : needGap.length ? `<div class="check ok">注意・未達の項目すべてに、要因と対策が書かれています。</div>` : ""}
+  <div style="overflow-x:auto;margin-top:12px"><table class="nums pr">
+    <thead><tr><th>ID</th><th>お約束</th><th>指標</th><th>18期</th><th>目標</th><th>下限</th><th>最新</th><th>判定</th><th>長期目標</th></tr></thead>
+    <tbody>${rows.map(({ pr, v, t, j }, i) => `<tr>
+      <td>${esc(pr.id)}</td>
+      <td style="text-align:left;min-width:220px">${esc(pr.text)}<br><span class="hint">${esc(pr.axis)}・${esc(pr.src || "")}</span></td>
+      <td style="text-align:left">${esc(pr.metric)}<br><span class="hint">${pr.unit}・${pr.dir === "lo" ? "低いほど良い" : "高いほど良い"}</span></td>
+      <td class="num">${bf(pr.base, pr.unit === "億円" ? 2 : 1)}</td>
+      <td>${pr.auto === "bizPace" ? `<span class="num">${t ?? "—"}</span><br><span class="hint">期間の経過</span>` : `<input class="num" value="${n(pr.target) ?? ""}" onchange="prSet(${i},'target',this.value)" aria-label="${esc(pr.id)} 目標">`}</td>
+      <td><input class="num" value="${n(pr.floor) ?? ""}" onchange="prSet(${i},'floor',this.value)" aria-label="${esc(pr.id)} 下限"></td>
+      <td>${pr.auto ? `<b class="num">${bf(v, pr.unit === "億円" ? 2 : pr.unit === "年" ? 2 : 1)}</b><br><span class="hint">自動</span>` : `<input class="num" value="${n(pr.actual) ?? ""}" onchange="prSet(${i},'actual',this.value)" aria-label="${esc(pr.id)} 最新の実績" placeholder="入力">`}</td>
+      <td><span class="pill ${j}">${JL[j]}</span></td>
+      <td class="num">${bf(pr.long, pr.unit === "億円" ? 1 : 1)}</td></tr>`).join("")}</tbody></table></div>
+  <p class="hint">債務償還年数＝（有利子負債−現預金）÷（経常利益＋減価償却費−法人税等）。試算表は累計を12か月に換算しています。目標と下限は数字を直すとすぐ反映されます。</p>
+
+  ${needGap.length ? `<h3>注意・未達の要因と対策</h3><div class="edit-list">${needGap.map(({ pr, v, t, j }) => { const g = S.gaps[pr.id] || {}; return `<div class="item">
+    <div><span class="pill ${j}">${JL[j]}</span>　<b>${esc(pr.id)} ${esc(pr.metric)}</b>　<span class="hint num">最新 ${bf(v, 2)}${pr.unit}／目標 ${bf(t, 2)}${pr.unit}</span></div>
+    <div class="row"><span>要因（事実）</span><textarea class="t" oninput="gapSet('${pr.id}','cause',this.value)">${esc(g.cause || "")}</textarea></div>
+    <div class="row"><span>対策</span><textarea class="t" oninput="gapSet('${pr.id}','action',this.value)">${esc(g.action || "")}</textarea></div>
+    <div class="row"><span>責任者・期限</span><div style="display:flex;gap:8px"><input class="t" placeholder="責任者" value="${esc(g.owner || "")}" oninput="gapSet('${pr.id}','owner',this.value)"><input class="t" type="date" value="${esc(g.due || "")}" oninput="gapSet('${pr.id}','due',this.value)"></div></div>
+  </div>`; }).join("")}</div>` : ""}
+
+  <h3>返済の見通し：経常利益が計画を下回ったら</h3>
+  ${d ? `<table class="nums" style="max-width:720px"><thead><tr><th>19期の経常利益</th><th>経常利益</th><th>債務償還年数</th></tr></thead><tbody>
+    ${[1, .75, .5, .25, 0].map(r => `<tr><td>計画の${Math.round(r * 100)}%</td><td class="num">${bf2(planOrd() * r)}億円</td><td class="num"><b>${bf2(repayAt(d, r))}</b>年</td></tr>`).join("")}</tbody></table>
+    <p class="hint">有利子負債 ${bf2(x.debt)}億円、現預金 ${bf2(x.cash)}億円、減価償却費（年）${bf2(x.dep)}億円、法人税等（年）${bf2(x.tax)}億円で計算。3.0年に収めるのに必要な経常利益は ${bf2(Math.max(0, x.debt - x.cash) / 3 - x.dep + x.tax)}億円です。</p>` : `<p class="hint">資料を読み込むと表示されます。</p>`}
+
+  <h3>23期100億円の検算（事業×単価×件数）</h3>
+  <div style="overflow-x:auto"><table class="nums"><thead><tr><th>事業</th><th>23期 件数</th><th>23期 単価（億円）</th><th>23期 売上</th><th>19期計画 件数</th><th>19期計画 単価</th><th>19期計画 売上</th><th>19期 累計件数</th><th>19期 累計売上</th><th>実績の単価</th><th>足りないのは</th></tr></thead>
+  <tbody>${S.biz.map((r, i) => { const pl = n(r.n19) !== null && n(r.p19) !== null ? r.n19 * r.p19 : null, ap = n(r.actN) ? z(r.actS) / r.actN : null, pace = d ? (d.months || 12) / 12 : 1;
+    const lack = (n(r.n19) === null || n(r.actN) === null) ? "" : (r.actN / r.n19 < pace ? (ap !== null && n(r.p19) !== null && ap < r.p19 ? "件数と単価" : "件数") : (ap !== null && n(r.p19) !== null && ap < r.p19 ? "単価" : "計画ペース以上"));
+    return `<tr><td><input style="width:220px;text-align:left" value="${esc(r.name)}" onchange="bizSet(${i},'name',this.value,1)"></td>
+    ${["n23", "p23"].map(k => `<td><input class="num" style="width:80px" value="${n(r[k]) ?? ""}" onchange="bizSet(${i},'${k}',this.value)"></td>`).join("")}
+    <td class="num">${bf(n(r.n23) !== null && n(r.p23) !== null ? r.n23 * r.p23 : null, 1)}</td>
+    ${["n19", "p19"].map(k => `<td><input class="num" style="width:80px" value="${n(r[k]) ?? ""}" onchange="bizSet(${i},'${k}',this.value)"></td>`).join("")}
+    <td class="num">${bf(pl, 2)}</td>
+    ${["actN", "actS"].map(k => `<td><input class="num" style="width:80px" value="${n(r[k]) ?? ""}" onchange="bizSet(${i},'${k}',this.value)"></td>`).join("")}
+    <td class="num">${bf(ap, 3)}</td><td>${lack}</td></tr>`; }).join("")}</tbody></table></div>
+  <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" onclick="S.biz.push({name:'',n23:null,p23:null,n19:null,p19:null,actN:null,actS:null});step8()">事業を追加</button>
+    <button class="btn sm" onclick="if(confirm('お約束の目標・下限を発表会の値に戻しますか？')){S.promises=JSON.parse(JSON.stringify(PROMISE_SEED));step8()}">目標を発表会の値に戻す</button></div>
+  <p class="hint">23期の件数と単価はスライド72の計画（仮定）です。19期計画は経営計画書の事業別計画から入れてください。</p>
+  <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap"><button class="btn primary" onclick="go(9)">前期決算との比較へ</button><button class="btn" onclick="copyPromisesChatwork()">Chatwork用にコピー</button><button class="btn" onclick="cloudSave()">保存</button></div>`;
+}
+function prSet(i, k, v) { const t = String(v).replace(/[,，\s]/g, ""); S.promises[i][k] = t === "" ? null : Number(t); step8(); }
+function gapSet(id, k, v) { S.gaps[id] = S.gaps[id] || {}; S.gaps[id][k] = v; }
+function bizSet(i, k, v, txt) { S.biz[i][k] = txt ? v : (String(v).trim() === "" ? null : Number(String(v).replace(/[,，]/g, ""))); step8(); }
+
+/* ---------- 手順9 前期決算との比較 ---------- */
+const CMP_ITEMS = [
+  ["sales", "売上高", "hi", "億円", (d, x) => x.salesA, 1],
+  ["gross", "粗利益", "hi", "億円", (d, x) => x.grossA, 1],
+  ["gm", "粗利益率", "hi", "%", (d, x) => x.salesA ? x.grossA / x.salesA * 100 : null],
+  ["sga", "販売費及び一般管理費", "lo", "億円", d => n(d.pl.sga) === null ? null : d.pl.sga * 12 / (d.months || 12) / 1e8, 1],
+  ["op", "営業利益", "hi", "億円", d => n(d.pl.op) === null ? null : d.pl.op * 12 / (d.months || 12) / 1e8, 1],
+  ["ordinary", "経常利益", "hi", "億円", (d, x) => x.ordA, 1],
+  ["net", "当期純利益", "hi", "億円", d => n(d.pl.net) === null ? null : d.pl.net * 12 / (d.months || 12) / 1e8, 1],
+  ["interest", "支払利息", "lo", "億円", (d, x) => x.intA, 1],
+  ["cash", "現預金", "hi", "億円", (d, x) => x.cash],
+  ["debt", "有利子負債", "lo", "億円", (d, x) => x.debt],
+  ["netassets", "純資産", "hi", "億円", d => OKU(d.bs.net_assets)],
+  ["equity", "自己資本比率", "hi", "%", (d, x) => x.equity],
+  ["current", "流動比率", "hi", "%", d => !z(d.bs.current_liab) ? null : z(d.bs.current_assets) / d.bs.current_liab * 100],
+  ["repay", "債務償還年数", "lo", "年", (d, x) => x.repay === Infinity ? null : x.repay],
+  ["icr", "利息の支払余力", "hi", "倍", (d, x) => x.icr]
+];
+function cmpDocs() {
+  const docs = sortedDocs(), { d } = getTarget(); if (!d) return {};
+  let base = docs.find(x => x.id === S.cmpBaseId && x.id !== d.id);
+  if (!base) { const before = docs.filter(x => x.id !== d.id && (x.period_end || "") < (d.period_end || "")); base = [...before].reverse().find(x => x.kind === "決算書") || before.at(-1) || docs.find(x => x.id !== d.id); }
+  return { d, base, docs };
+}
+function cmpRows() {
+  const { d, base } = cmpDocs(); if (!d || !base) return [];
+  const xc = bankNums(d), xb = bankNums(base);
+  const rows = CMP_ITEMS.map(([key, label, dir, unit, fn]) => ({ key, label, dir, unit, prev: fn(base, xb), cur: fn(d, xc), grp: "財務" }));
+  S.cmpExtra.forEach((e, i) => rows.push({ key: "x" + i, label: e.label, dir: e.dir || "hi", unit: e.unit || "億円", prev: n(e.prev), cur: n(e.cur), grp: e.grp || "事業別", extra: i }));
+  rows.forEach(r => {
+    r.diff = (r.prev === null || r.cur === null) ? null : r.cur - r.prev;
+    r.rate = (r.diff === null || !r.prev) ? null : r.diff / Math.abs(r.prev);
+    r.eval = r.diff === null ? "na" : Math.abs(r.diff) < 1e-9 ? "flat" : ((r.dir === "hi") === (r.diff > 0) ? "plus" : "minus");
+    const nt = S.cmpNotes[r.key + ":" + r.label] || {}; r.cause = nt.cause || ""; r.next = nt.next || "";
+  });
+  return rows;
+}
+const mag = r => r.rate !== null ? Math.abs(r.rate) : Math.abs(r.diff || 0) / 10;
+function cmpFmt(r, v) { return v === null ? "—" : bf(v, r.unit === "億円" ? 2 : 1) + (r.unit === "億円" ? "億" : r.unit); }
+function cmpDiffTxt(r) {
+  if (r.diff === null) return "—";
+  const s = (r.diff > 0 ? "+" : "−") + bf(Math.abs(r.diff), r.unit === "億円" ? 2 : 1) + (r.unit === "%" ? "pt" : r.unit === "億円" ? "億" : r.unit);
+  return s + (r.rate !== null && r.unit !== "%" ? `（${r.rate > 0 ? "+" : "−"}${Math.abs(r.rate * 100).toFixed(1)}%）` : "");
+}
+function step9() {
+  ensureBank();
+  const { d, base, docs } = cmpDocs();
+  if (!d || !base) { $("main").innerHTML = `<h2>前期決算との比較</h2><div class="empty">比べるには、前期の決算書と今期の資料（決算書か試算表）の2つが必要です。<br><br><button class="btn primary" onclick="go(1)">資料を読み込む</button></div>`; return; }
+  const rows = cmpRows(), plus = rows.filter(r => r.eval === "plus").sort((a, b) => mag(b) - mag(a)), minus = rows.filter(r => r.eval === "minus").sort((a, b) => mag(b) - mag(a));
+  const annual = d.months !== 12 || base.months !== 12;
+  const card = (r, kind) => `<div class="item">
+    <div><span class="pill ${kind === "plus" ? "good" : "bad"}">${kind === "plus" ? "プラス" : "マイナス"}</span>　<b>${esc(r.label)}</b>　<span class="num">${cmpFmt(r, r.prev)} → ${cmpFmt(r, r.cur)}　${cmpDiffTxt(r)}</span></div>
+    <div class="two"><textarea class="t" placeholder="要因（事実）" aria-label="${esc(r.label)}の要因" oninput="noteSet('${r.key}','cause',this.value)">${esc(r.cause)}</textarea>
+    <textarea class="t" placeholder="${kind === "plus" ? "続け方" : "対策"}" aria-label="${esc(r.label)}の${kind === "plus" ? "続け方" : "対策"}" oninput="noteSet('${r.key}','next',this.value)">${esc(r.next)}</textarea></div></div>`;
+  $("main").innerHTML = `
+  <h2>前期決算との比較</h2>
+  <p class="lead">前期の数字と並べ、良くなったこと（プラス）と悪くなったこと（マイナス）を両方出します。プラスは最低3つ出します。プラスは「事実→要因→続け方」、マイナスは「事実→要因→対策」で書きます。</p>
+  <div class="periodpick"><label class="f" style="margin:0">今期</label>
+    <select class="t" style="width:auto" onchange="S.targetId=this.value;step9()">${docs.map(x => `<option value="${x.id}" ${x.id === d.id ? "selected" : ""}>${esc(docLabel(x))}</option>`).join("")}</select>
+    <label class="f" style="margin:0">比べる前期</label>
+    <select class="t" style="width:auto" onchange="S.cmpBaseId=this.value;step9()">${docs.filter(x => x.id !== d.id).map(x => `<option value="${x.id}" ${x.id === base.id ? "selected" : ""}>${esc(docLabel(x))}</option>`).join("")}</select></div>
+  ${annual ? `<div class="alert info">試算表を含むため、損益は12か月に換算して比べています（季節の偏りは反映されません）。</div>` : ""}
+  <div class="kpibar"><div class="good"><b>${plus.length}</b>プラス</div><div class="bad"><b>${minus.length}</b>マイナス</div><div class="na"><b>${rows.filter(r => r.eval === "flat").length}</b>横ばい</div></div>
+  ${plus.length < 3 ? `<div class="alert bad">プラスが ${plus.length} 件です。下の「事業別・その他の項目」に、事業ごとの売上や再生した発電所の容量など、数字で裏付けられる項目を足してください。裏付けのないプラスは作りません。</div>` : `<div class="check ok">プラスを ${plus.length} 件確認しました（3件以上）。</div>`}
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0">
+    <button class="btn" onclick="cmpAI()" ${S._cmpBusy ? "disabled" : ""}>AIで要因・打ち手の下書きをつくる</button>
+    ${S._cmpBusy ? `<span class="busy">下書きをつくっています</span>` : ""}
+    <button class="btn" onclick="fillFreeFromCmp()">「良い報告・悪い報告」に候補を入れる</button>
+  </div>
+  <h3>プラス（良くなったこと）</h3><div class="edit-list">${plus.map(r => card(r, "plus")).join("") || `<p class="hint">ありません</p>`}</div>
+  <h3>マイナス（悪くなったこと）</h3><div class="edit-list">${minus.map(r => card(r, "minus")).join("") || `<p class="hint">ありません</p>`}</div>
+  <h3>全項目</h3>
+  <div style="overflow-x:auto"><table class="nums"><thead><tr><th>項目</th><th>良い方向</th><th>${esc(docLabel(base))}</th><th>${esc(docLabel(d))}</th><th>増減</th><th>評価</th></tr></thead>
+  <tbody>${rows.map(r => `<tr><td>${esc(r.label)}${r.extra !== undefined ? `<br><span class="hint">${esc(r.grp)}</span>` : ""}</td><td>${r.dir === "lo" ? "低いほど良い" : "高いほど良い"}</td><td class="num">${cmpFmt(r, r.prev)}</td><td class="num">${cmpFmt(r, r.cur)}</td><td class="num">${cmpDiffTxt(r)}</td>
+    <td><span class="pill ${{ plus: "good", minus: "bad", flat: "na", na: "na" }[r.eval]}">${{ plus: "プラス", minus: "マイナス", flat: "横ばい", na: "—" }[r.eval]}</span></td></tr>`).join("")}</tbody></table></div>
+  <h3>事業別・その他の項目（手入力）</h3>
+  <p class="hint">事業ごとの売上、再生した発電所の容量、実測で改善を確認した件数などを足せます。単位は自由です。</p>
+  <div style="overflow-x:auto"><table class="nums"><thead><tr><th>区分</th><th>項目</th><th>単位</th><th>良い方向</th><th>前期</th><th>今期</th><th></th></tr></thead><tbody>
+  ${S.cmpExtra.map((e, i) => `<tr><td><input style="width:90px;text-align:left" value="${esc(e.grp || "事業別")}" onchange="exSet(${i},'grp',this.value,1)"></td><td><input style="width:240px;text-align:left" value="${esc(e.label)}" onchange="exSet(${i},'label',this.value,1)"></td>
+    <td><input style="width:60px" value="${esc(e.unit || "億円")}" onchange="exSet(${i},'unit',this.value,1)"></td>
+    <td><select class="t" onchange="exSet(${i},'dir',this.value,1)"><option value="hi" ${e.dir !== "lo" ? "selected" : ""}>高いほど良い</option><option value="lo" ${e.dir === "lo" ? "selected" : ""}>低いほど良い</option></select></td>
+    <td><input class="num" style="width:90px" value="${n(e.prev) ?? ""}" onchange="exSet(${i},'prev',this.value)"></td><td><input class="num" style="width:90px" value="${n(e.cur) ?? ""}" onchange="exSet(${i},'cur',this.value)"></td>
+    <td><button class="btn sm" onclick="S.cmpExtra.splice(${i},1);step9()">削除</button></td></tr>`).join("")}</tbody></table></div>
+  <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap">
+    <button class="btn sm" onclick="S.cmpExtra.push({grp:'事業別',label:'',unit:'億円',dir:'hi',prev:null,cur:null});step9()">項目を追加</button>
+    <button class="btn sm" onclick="addBiz18()">第18期の事業別売上（発表会資料）を入れる</button></div>
+  <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap"><button class="btn primary" onclick="go(10)">良い報告・悪い報告へ</button><button class="btn" onclick="copyCmpChatwork()">Chatwork用にコピー</button><button class="btn" onclick="cloudSave()">保存</button></div>`;
+}
+function noteSet(key, k, v) { const r = cmpRows().find(x => x.key === key); if (!r) return; const id = key + ":" + r.label; S.cmpNotes[id] = S.cmpNotes[id] || {}; S.cmpNotes[id][k] = v; }
+function exSet(i, k, v, txt) { S.cmpExtra[i][k] = txt ? v : (String(v).trim() === "" ? null : Number(String(v).replace(/[,，]/g, ""))); step9(); }
+function addBiz18() {
+  const rows = [["ReFort売上", 3.74, 17.67], ["太陽光発電所販売（新設）売上", 6.86, 9.79], ["蓄電池（系統用・高圧）売上", 0.28, 0.86], ["売電売上", 2.21, 2.35], ["メンテナンス・保守売上", 2.34, 2.32], ["サンキーパー売上", 1.67, 0.62], ["フィットイージー売上", 1.12, 1.63], ["ミルクドドレイク売上", 0.56, 0.21], ["セカンダリー販売売上", 4.34, 0.48], ["その他（アグリ・GPU等）売上", 0.35, 0.69]];
+  rows.forEach(([label, prev, cur]) => { if (!S.cmpExtra.some(e => e.label === label)) S.cmpExtra.push({ grp: "事業別", label, unit: "億円", dir: "hi", prev, cur }); });
+  toast("第17期→第18期の事業別売上を入れました（出典：経営計画発表会スライド8）"); step9();
+}
+async function cmpAI() {
+  const { d, base } = cmpDocs(); if (!d) return;
+  const rows = cmpRows().filter(r => r.eval === "plus" || r.eval === "minus").sort((a, b) => mag(b) - mag(a)).slice(0, 12);
+  S._cmpBusy = true; step9();
+  try {
+    const raw = await callAI({ system: ANALYSIS_SYSTEM, maxTokens: 5000, prompt: `会社：${S.company}\n事業：${S.business}\n前期：${docLabel(base)}／今期：${docLabel(d)}\n増減した項目：${JSON.stringify(rows.map(r => ({ key: r.key, label: r.label, 前期: r.prev, 今期: r.cur, 単位: r.unit, 評価: r.eval === "plus" ? "プラス" : "マイナス" })))}\n\n各項目について、数字から言える要因と、プラスなら続け方・マイナスなら対策の下書きを書いてください。数字に無い推測には文頭に「（推測）」を付けます。\n{"items":[{"key":"","label":"","cause":"要因（50字以内）","next":"続け方または対策（50字以内）"}]}` });
+    const j = parseJSON(raw) || {};
+    (j.items || []).forEach(it => { const r = rows.find(x => x.key === it.key || x.label === it.label); if (!r) return; const id = r.key + ":" + r.label; S.cmpNotes[id] = S.cmpNotes[id] || {}; if (!S.cmpNotes[id].cause) S.cmpNotes[id].cause = it.cause || ""; if (!S.cmpNotes[id].next) S.cmpNotes[id].next = it.next || ""; });
+    toast("下書きを入れました。空欄だった項目だけに入れています");
+  } catch (e) { toast(e.message); }
+  S._cmpBusy = false; step9();
+}
+function fillFreeFromCmp() {
+  ensureBank();
+  const rows = cmpRows(), plus = rows.filter(r => r.eval === "plus").sort((a, b) => mag(b) - mag(a)), minus = rows.filter(r => r.eval === "minus").sort((a, b) => mag(b) - mag(a));
+  let gi = 0, bi = 0;
+  S.free.good.forEach(g => { if (!g.title && plus[gi]) { const r = plus[gi++]; g.title = `${r.label}　${cmpFmt(r, r.prev)}→${cmpFmt(r, r.cur)}`; g.detail = [r.cause, r.next && "今後：" + r.next].filter(Boolean).join("　"); } });
+  S.free.bad.forEach(b => { if (!b.title && minus[bi]) { const r = minus[bi++]; b.title = `${r.label}　${cmpFmt(r, r.prev)}→${cmpFmt(r, r.cur)}`; b.detail = r.cause; b.action = r.next; } });
+  toast("空いている欄に候補を入れました"); go(10);
+}
+
+/* ---------- 手順10 良い報告・悪い報告・数字の訂正 ---------- */
+function step10() {
+  ensureBank();
+  const F = S.free;
+  const open = S.visits.flatMap(v => (v.homework || []).filter(h => !h.done).map(h => ({ v, h })));
+  $("main").innerHTML = `
+  <h2>良い報告・悪い報告</h2>
+  <p class="lead">金融機関にお伝えすることを、自由に書きます。良い報告と悪い報告は3つずつを目安に、同じ重さで伝えます。前回お伝えした数字に間違いがあれば「数字の訂正」に書きます。ここに書いた内容は、面談モードとPowerPoint・Chatworkにそのまま入ります。</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="fillFreeFromCmp()">前期比較から候補を入れる</button></div>
+  <h3>良い報告</h3><div class="edit-list">${F.good.map((g, i) => `<div class="item">
+    <div class="row"><span>良い報告 ${i + 1}</span><input class="t" placeholder="例：ReFortの売上が前期の4.72倍" value="${esc(g.title)}" oninput="S.free.good[${i}].title=this.value"></div>
+    <div class="row"><span>中身・根拠</span><textarea class="t" oninput="S.free.good[${i}].detail=this.value">${esc(g.detail)}</textarea></div>
+    <button class="btn sm x" onclick="S.free.good.splice(${i},1);step10()">削除</button></div>`).join("")}</div>
+  <button class="btn sm" style="margin-top:8px" onclick="S.free.good.push({title:'',detail:''});step10()">良い報告を追加</button>
+  <h3>悪い報告</h3><div class="edit-list">${F.bad.map((g, i) => `<div class="item">
+    <div class="row"><span>悪い報告 ${i + 1}</span><input class="t" placeholder="例：経常利益が計画を下回った" value="${esc(g.title)}" oninput="S.free.bad[${i}].title=this.value"></div>
+    <div class="row"><span>中身・要因</span><textarea class="t" oninput="S.free.bad[${i}].detail=this.value">${esc(g.detail)}</textarea></div>
+    <div class="row"><span>対策</span><textarea class="t" oninput="S.free.bad[${i}].action=this.value">${esc(g.action || "")}</textarea></div>
+    <button class="btn sm x" onclick="S.free.bad.splice(${i},1);step10()">削除</button></div>`).join("")}</div>
+  <button class="btn sm" style="margin-top:8px" onclick="S.free.bad.push({title:'',detail:'',action:''});step10()">悪い報告を追加</button>
+  <h3>数字の訂正</h3>
+  <p class="hint">前回の報告や発表会でお伝えした数字を直すときに使います。何が・いくらから・いくらに・なぜ、を残します。</p>
+  <div class="edit-list">${F.fix.map((g, i) => `<div class="item">
+    <div class="row"><span>項目</span><input class="t" placeholder="例：第18期の経常利益" value="${esc(g.item)}" oninput="S.free.fix[${i}].item=this.value"></div>
+    <div class="row"><span>訂正前 → 訂正後</span><div style="display:flex;gap:8px;align-items:center"><input class="t" placeholder="訂正前" value="${esc(g.before)}" oninput="S.free.fix[${i}].before=this.value">→<input class="t" placeholder="訂正後" value="${esc(g.after)}" oninput="S.free.fix[${i}].after=this.value"></div></div>
+    <div class="row"><span>理由</span><textarea class="t" placeholder="例：決算整理で前渡金の振替を反映したため" oninput="S.free.fix[${i}].reason=this.value">${esc(g.reason)}</textarea></div>
+    <button class="btn sm x" onclick="S.free.fix.splice(${i},1);step10()">削除</button></div>`).join("") || `<p class="hint">訂正はありません。</p>`}</div>
+  <button class="btn sm" style="margin-top:8px" onclick="S.free.fix.push({item:'',before:'',after:'',reason:''});step10()">訂正を追加</button>
+  ${open.length ? `<h3>前回いただいた宿題（未完了）</h3><div class="alerts">${open.map(({ v, h }) => `<div class="alert info">${esc(v.date || "")} ${esc(v.bank || "")}：${esc(h.task)}${h.due ? `（期限 ${esc(h.due)}）` : ""}</div>`).join("")}</div><p class="hint">回答したら、手順11の議事録で「完了」にしてください。</p>` : ""}
+  <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap"><button class="btn primary" onclick="go(11)">訪問後の議事録へ</button><button class="btn" onclick="copyFreeChatwork()">Chatwork用にコピー</button><button class="btn" onclick="cloudSave()">保存</button></div>`;
+}
+
+/* ---------- 手順11 訪問後の議事録 ---------- */
+function curVisit() { return S.visits.find(v => v.id === S.visitId) || null; }
+function newVisit() {
+  ensureBank();
+  const { d } = getTarget();
+  const v = { id: uid("v"), date: S.visitDate || new Date().toISOString().slice(0, 10), bank: S.bank || "", branch: "", attendees: "", ours: "丸林信宏", period: d ? docLabel(d) : "", raw: "", summary: "", decisions: [], questions: [], homework: [], next: "", nextDate: "" };
+  S.visits.unshift(v); S.visitId = v.id; step11();
+}
+function step11() {
+  ensureBank();
+  const v = curVisit();
+  const openCnt = S.visits.reduce((a, x) => a + (x.homework || []).filter(h => !h.done).length, 0);
+  $("main").innerHTML = `
+  <h2>訪問後の議事録</h2>
+  <p class="lead">金融機関を訪問したあとに、話した内容・いただいた質問・宿題を残します。手書きメモの写真や、文字起こしのテキストを入れると、AIが議事録の形に整えます。宿題は次回の報告で回答します。</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button class="btn primary" onclick="newVisit()">新しい議事録</button>${openCnt ? `<span class="pill warn">未完了の宿題 ${openCnt}件</span>` : ""}</div>
+  ${S.visits.length ? `<div class="vlist">${S.visits.map(x => `<button class="${x.id === S.visitId ? "on" : ""}" onclick="S.visitId='${x.id}';step11()"><b>${esc(x.date || "日付なし")}</b> ${esc(x.bank || "金融機関未入力")}<span class="hint">${esc(x.period || "")}${(x.homework || []).some(h => !h.done) ? "　宿題あり" : ""}</span></button>`).join("")}</div>` : `<div class="empty" style="margin-top:12px">まだ議事録がありません。「新しい議事録」から始めてください。</div>`}
+  ${v ? `
+  <div class="panel" style="margin-top:14px">
+  <div class="grid2">
+    <div><label class="f">訪問日</label><input class="t" type="date" value="${esc(v.date)}" oninput="vSet('date',this.value)"></div>
+    <div><label class="f">金融機関・支店</label><div style="display:flex;gap:8px"><input class="t" placeholder="○○銀行" value="${esc(v.bank)}" oninput="vSet('bank',this.value)"><input class="t" placeholder="越谷支店" value="${esc(v.branch)}" oninput="vSet('branch',this.value)"></div></div>
+    <div><label class="f">先方の出席者</label><input class="t" placeholder="例：支店長 ○○様、融資課 ○○様" value="${esc(v.attendees)}" oninput="vSet('attendees',this.value)"></div>
+    <div><label class="f">当社の出席者</label><input class="t" value="${esc(v.ours)}" oninput="vSet('ours',this.value)"></div>
+    <div><label class="f">報告した期</label><input class="t" placeholder="例：19期1Q（12〜2月）" value="${esc(v.period)}" oninput="vSet('period',this.value)"></div>
+    <div><label class="f">次回の訪問予定</label><input class="t" type="date" value="${esc(v.nextDate)}" oninput="vSet('nextDate',this.value)"></div>
+  </div>
+  <h3>メモ・文字起こし</h3>
+  <textarea class="t" style="min-height:140px" placeholder="面談中のメモや、録音の文字起こしを貼り付けてください" oninput="vSet('raw',this.value)">${esc(v.raw)}</textarea>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;align-items:center">
+    <label class="btn sm" style="cursor:pointer">メモの写真・PDF・テキストを読み込む<input type="file" accept="image/*,application/pdf,.txt,.md,.csv" hidden onchange="visitFile(this.files[0]);this.value=''"></label>
+    <button class="btn sm primary" onclick="visitAI()" ${S._visitBusy ? "disabled" : ""}>AIで議事録に整える</button>
+    ${S._visitBusy ? `<span class="busy">整えています</span>` : ""}
+  </div>
+  <h3>話した内容の要旨</h3>
+  <textarea class="t" style="min-height:100px" oninput="vSet('summary',this.value)">${esc(v.summary)}</textarea>
+  <h3>決まったこと</h3>
+  ${listEditor("decisions", v.decisions, "例：次回は1Qの試算表と資金繰り表を持参する")}
+  <h3>いただいた質問・ご指摘と回答</h3>
+  <div class="edit-list">${(v.questions || []).map((q, i) => `<div class="item"><div class="row"><span>質問・ご指摘</span><input class="t" value="${esc(q.q)}" oninput="curVisit().questions[${i}].q=this.value"></div>
+    <div class="row"><span>その場の回答</span><textarea class="t" oninput="curVisit().questions[${i}].a=this.value">${esc(q.a || "")}</textarea></div>
+    <button class="btn sm x" onclick="curVisit().questions.splice(${i},1);step11()">削除</button></div>`).join("")}</div>
+  <button class="btn sm" style="margin-top:8px" onclick="curVisit().questions.push({q:'',a:''});step11()">質問を追加</button>
+  <h3>宿題（次回までに回答すること）</h3>
+  <div style="overflow-x:auto"><table class="nums"><thead><tr><th>完了</th><th>内容</th><th>担当</th><th>期限</th><th></th></tr></thead><tbody>
+  ${(v.homework || []).map((h, i) => `<tr><td><input type="checkbox" style="width:auto" ${h.done ? "checked" : ""} onchange="curVisit().homework[${i}].done=this.checked;step11()" aria-label="完了"></td>
+    <td><input style="width:340px;text-align:left" value="${esc(h.task)}" oninput="curVisit().homework[${i}].task=this.value"></td>
+    <td><input style="width:110px;text-align:left" value="${esc(h.owner || "")}" oninput="curVisit().homework[${i}].owner=this.value"></td>
+    <td><input type="date" style="width:150px" value="${esc(h.due || "")}" oninput="curVisit().homework[${i}].due=this.value"></td>
+    <td><button class="btn sm" onclick="curVisit().homework.splice(${i},1);step11()">削除</button></td></tr>`).join("")}</tbody></table></div>
+  <button class="btn sm" style="margin-top:8px" onclick="curVisit().homework.push({task:'',owner:'',due:'',done:false});step11()">宿題を追加</button>
+  <h3>次回までに報告すること</h3>
+  <textarea class="t" oninput="vSet('next',this.value)">${esc(v.next)}</textarea>
+  <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
+    <button class="btn primary" onclick="cloudSave()">議事録を保存</button>
+    <button class="btn" onclick="copyVisitChatwork()">Chatwork用にコピー</button>
+    <button class="btn" onclick="if(confirm('この議事録を削除しますか？')){S.visits=S.visits.filter(x=>x.id!==S.visitId);S.visitId=null;step11()}">この議事録を削除</button>
+  </div></div>` : ""}`;
+}
+function vSet(k, v) { const x = curVisit(); if (x) x[k] = v; if (k === "date" || k === "bank" || k === "period") { const b = document.querySelector(".vlist .on"); if (b) b.innerHTML = `<b>${esc(x.date || "日付なし")}</b> ${esc(x.bank || "金融機関未入力")}<span class="hint">${esc(x.period || "")}</span>`; } }
+function listEditor(key, arr, ph) {
+  return `<div class="edit-list">${(arr || []).map((t, i) => `<div style="display:flex;gap:8px"><input class="t" value="${esc(t)}" placeholder="${esc(ph)}" oninput="curVisit().${key}[${i}]=this.value"><button class="btn sm" onclick="curVisit().${key}.splice(${i},1);step11()">削除</button></div>`).join("")}</div>
+  <button class="btn sm" style="margin-top:8px" onclick="curVisit().${key}.push('');step11()">追加</button>`;
+}
+async function visitFile(file) {
+  if (!file) return; const v = curVisit(); if (!v) return;
+  try {
+    const k = fileKind(file);
+    let text = "";
+    if (k === "text") text = await file.text();
+    else if (k === "pdf") { text = await pdfText(file); if (text.replace(/\s|\[\d+ページ\]/g, "").length < 30) text = await callAI({ system: "あなたは日本語の文書の書き起こし担当です。", prompt: "このPDFに書かれている文字を、そのまま書き起こしてください。説明は不要です。", pdfBase64: await fileToBase64(file), maxTokens: 6000 }); }
+    else if (k === "image") { const img = await imageToBase64(file); text = await callAI({ system: "あなたは日本語の手書きメモの書き起こし担当です。", prompt: "この画像のメモに書かれている文字を、そのまま書き起こしてください。読めない部分は［判読不能］と書きます。説明は不要です。", imageBase64: img.data, imageType: img.type, maxTokens: 6000 }); }
+    else throw new Error("写真（JPG・PNG）、PDF、テキストのファイルを選んでください");
+    v.raw = (v.raw ? v.raw + "\n\n" : "") + text.trim();
+    (v.files = v.files || []).push({ name: file.name }); v._newFiles = (v._newFiles || []).concat([file]);
+    toast("メモを読み込みました"); step11();
+  } catch (e) { toast(e.message); }
+}
+async function visitAI() {
+  const v = curVisit(); if (!v) return;
+  if (!(v.raw || "").trim()) { toast("先にメモや文字起こしを入れてください"); return; }
+  S._visitBusy = true; step11();
+  try {
+    const raw = await callAI({ system: "あなたは社長の秘書として、金融機関との面談の議事録をつくります。メモに書かれたことだけを使い、無いことは書きません。必ずJSONだけを返します。", maxTokens: 6000,
+      prompt: `会社：${S.company}\n金融機関：${v.bank} ${v.branch}\n訪問日：${v.date}\n\nメモ：\n${v.raw}\n\n議事録に整えてください。\n{"summary":"話した内容の要旨（200字以内）","decisions":["決まったこと"],"questions":[{"q":"いただいた質問・ご指摘","a":"その場の回答（メモに無ければ空）"}],"homework":[{"task":"次回までに回答すること","owner":"担当（メモに無ければ空）","due":"期限YYYY-MM-DD（メモに無ければ空）"}],"next":"次回までに報告すること","attendees":"先方の出席者（メモに無ければ空）"}` });
+    const j = parseJSON(raw); if (!j) throw new Error("AIの回答を読み取れませんでした。もう一度お試しください");
+    if (j.summary) v.summary = j.summary;
+    if (Array.isArray(j.decisions)) v.decisions = j.decisions.filter(Boolean);
+    if (Array.isArray(j.questions)) v.questions = j.questions.filter(q => q && q.q);
+    if (Array.isArray(j.homework)) v.homework = (v.homework || []).filter(h => h.done).concat(j.homework.filter(h => h && h.task).map(h => ({ task: h.task, owner: h.owner || "", due: h.due || "", done: false })));
+    if (j.next) v.next = j.next;
+    if (j.attendees && !v.attendees) v.attendees = j.attendees;
+    toast("議事録に整えました。内容を確認してください");
+  } catch (e) { toast(e.message); }
+  S._visitBusy = false; step11();
+}
+
+/* ---------- Chatwork用のコピー（HTMLタグは使わない） ---------- */
+function cw(lines, msg) { navigator.clipboard.writeText(lines.join("\n")).then(() => toast(msg || "Chatwork用にコピーしました"), () => toast("コピーできませんでした")); }
+function copyPromisesChatwork() {
+  ensureBank(); const { d } = getTarget();
+  const L = [`[info][title]金融機関へのお約束 達成状況${d ? " " + docLabel(d) : ""}[/title]`];
+  ["成長性", "返済の見通し", "資金", "社会的価値", "報告"].forEach(ax => {
+    const rs = S.promises.filter(p => p.axis === ax); if (!rs.length) return;
+    L.push(`■${ax}`);
+    rs.forEach(p => { const v = promiseValue(p, d), t = promiseTarget(p, d), j = promiseJudge(p, d); L.push(`【${JL[j]}】${p.metric}：最新 ${bf(v, 2)}${p.unit}／目標 ${bf(t, 2)}${p.unit}`); const g = S.gaps[p.id]; if ((j === "warn" || j === "bad") && g) L.push(`　要因：${g.cause || "未記入"}　対策：${g.action || "未記入"}（${g.owner || "担当未定"}・${g.due || "期限未定"}）`); });
+    L.push("[hr]");
+  });
+  if (L.at(-1) === "[hr]") L.pop();
+  L.push("[/info]"); cw(L);
+}
+function copyCmpChatwork() {
+  const { d, base } = cmpDocs(); if (!d || !base) return;
+  const rows = cmpRows(), plus = rows.filter(r => r.eval === "plus").sort((a, b) => mag(b) - mag(a)), minus = rows.filter(r => r.eval === "minus").sort((a, b) => mag(b) - mag(a));
+  const L = [`[info][title]前期決算との比較 ${docLabel(base)} → ${docLabel(d)}[/title]`, `■プラス（${plus.length}件）`];
+  plus.forEach(r => { L.push(`【${r.label}】${cmpFmt(r, r.prev)} → ${cmpFmt(r, r.cur)}（${cmpDiffTxt(r)}）`); if (r.cause) L.push(`　要因：${r.cause}`); if (r.next) L.push(`　続け方：${r.next}`); });
+  L.push("[hr]", `■マイナス（${minus.length}件）`);
+  minus.forEach(r => { L.push(`【${r.label}】${cmpFmt(r, r.prev)} → ${cmpFmt(r, r.cur)}（${cmpDiffTxt(r)}）`); if (r.cause) L.push(`　要因：${r.cause}`); if (r.next) L.push(`　対策：${r.next}`); });
+  L.push("[/info]"); cw(L);
+}
+function copyFreeChatwork() {
+  ensureBank(); const F = S.free;
+  const L = [`[info][title]金融機関へのご報告 ${S.bank || ""} ${S.visitDate || ""}[/title]`, "■良い報告"];
+  F.good.filter(g => g.title).forEach((g, i) => { L.push(`【${i + 1}】${g.title}`); if (g.detail) L.push(g.detail); });
+  L.push("[hr]", "■悪い報告");
+  F.bad.filter(g => g.title).forEach((g, i) => { L.push(`【${i + 1}】${g.title}`); if (g.detail) L.push(`要因：${g.detail}`); if (g.action) L.push(`対策：${g.action}`); });
+  if (F.fix.some(x => x.item)) { L.push("[hr]", "■数字の訂正"); F.fix.filter(x => x.item).forEach(x => L.push(`【${x.item}】${x.before} → ${x.after}（${x.reason}）`)); }
+  L.push("[/info]"); cw(L);
+}
+function copyVisitChatwork() {
+  const v = curVisit(); if (!v) return;
+  const L = [`[info][title]議事録 ${v.date} ${v.bank} ${v.branch}[/title]`, `先方：${v.attendees || "—"}／当社：${v.ours || "—"}／報告した期：${v.period || "—"}`, "■要旨", v.summary || "—"];
+  if ((v.decisions || []).filter(Boolean).length) { L.push("[hr]", "■決まったこと"); v.decisions.filter(Boolean).forEach(x => L.push("・" + x)); }
+  if ((v.questions || []).length) { L.push("[hr]", "■いただいた質問・ご指摘"); v.questions.forEach(q => { L.push(`【Q】${q.q}`); if (q.a) L.push(`回答：${q.a}`); }); }
+  if ((v.homework || []).length) { L.push("[hr]", "■宿題"); v.homework.forEach(h => L.push(`${h.done ? "【完了】" : "【未完了】"}${h.task}（${h.owner || "担当未定"}・${h.due || "期限未定"}）`)); }
+  if (v.next) L.push("[hr]", "■次回までに報告すること", v.next);
+  if (v.nextDate) L.push(`次回訪問予定：${v.nextDate}`);
+  L.push("[/info]"); cw(L);
+}
+
+/* =========================================================
+   いろいろな形式の読み込み（PDF・画像・テキスト・Excel）
+   ========================================================= */
+function fileKind(f) {
+  const nm = (f.name || "").toLowerCase(), t = f.type || "";
+  if (t === "application/pdf" || nm.endsWith(".pdf")) return "pdf";
+  if (/\.(heic|heif)$/.test(nm) || /heic|heif/.test(t)) return "heic";
+  if (/^image\//.test(t) || /\.(jpe?g|png|webp|gif)$/.test(nm)) return "image";
+  if (/\.(xlsx|xlsm|xls)$/.test(nm)) return "excel";
+  if (/^text\//.test(t) || /\.(txt|csv|tsv|md)$/.test(nm)) return "text";
+  return "other";
+}
+async function imageToBase64(file) {
+  // 大きい写真は長い辺2000pxのJPEGに縮めてから送る
+  try {
+    const bmp = await createImageBitmap(file);
+    const sc = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    if (sc < 1 || file.size > 3.5 * 1024 * 1024) {
+      const cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
+      const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height); ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+      const url = cv.toDataURL("image/jpeg", 0.88); return { data: url.split(",")[1], type: "image/jpeg" };
+    }
+  } catch (e) { throw new Error("この画像は開けませんでした。JPGかPNGで保存し直してください"); }
+  return { data: await fileToBase64(file), type: file.type || "image/jpeg" };
+}
+function addPastedText() {
+  const t = ($("pasteIn")?.value || "").trim();
+  if (t.length < 20) { toast("試算表や決算書の数字を貼り付けてください"); return; }
+  S.confirmed = false; S.exported = false;
+  const kind = /決算|申告/.test(t) ? "決算書" : "試算表";
+  S.docs.push({ id: uid("d"), name: `貼り付けたテキスト（${new Date().toLocaleString("ja-JP")}）`, ftype: "text", text: t, kind, period_end: "", months: kind === "決算書" ? 12 : null, pl: {}, bs: {}, notes: [], status: "wait", msg: "", file: null });
+  $("pasteIn").value = ""; step1(); toast("「AIで読み取る」を押してください");
+}
+
+/* =========================================================
+   保存（Supabase）：分析・お約束・比較・報告・議事録と元ファイル
+   ========================================================= */
+const sbc = () => (window.EC && (EC.supabase || EC.sb)) || null;
+function stateForSave() {
+  const base = { ...S, docs: S.docs.map(({ file, ...r }) => r), visits: (S.visits || []).map(({ _newFiles, ...r }) => r), _busy: false, planBusy: false, _cmpBusy: false, _visitBusy: false };
+  if (!canPlan()) { delete base.plan; delete base.planSim; delete base.planMemo; delete base.planAnalysis; }
+  return base;
+}
+async function cloudSave() {
+  const sb = sbc();
+  if (CONFIG.MODE !== "edge" || !sb) { saveJSON(); return; }
+  toast("保存しています…");
+  try {
+    const yr = new Date().getFullYear();
+    for (const d of S.docs) {
+      if (d.file && !d.storagePath) {
+        const ext = (d.file.name.match(/\.[a-z0-9]+$/i) || [""])[0].toLowerCase();
+        const path = `${yr}/${d.id}${ext}`;
+        const { error } = await sb.storage.from("bank-brief").upload(path, d.file, { upsert: true, contentType: d.file.type || undefined });
+        if (error) throw new Error("元ファイルの保存に失敗しました：" + error.message);
+        d.storagePath = path;
+      }
+    }
+    for (const v of (S.visits || [])) {
+      for (const f of (v._newFiles || [])) {
+        const ext = (f.name.match(/\.[a-z0-9]+$/i) || [""])[0].toLowerCase(), path = `${yr}/minutes/${v.id}_${uid("f")}${ext}`;
+        const { error } = await sb.storage.from("bank-brief").upload(path, f, { upsert: true, contentType: f.type || undefined });
+        if (!error) { const it = (v.files || []).find(x => x.name === f.name && !x.path); if (it) it.path = path; }
+      }
+      v._newFiles = [];
+    }
+    const { d } = getTarget();
+    const row = { title: [S.bank, S.visitDate && "訪問日 " + S.visitDate].filter(Boolean).join(" ") || "銀行説明スタジオ", period: d ? docLabel(d) : null, bank: S.bank || null, saved_by: EC.me?.full_name || EC.me?.email || "", data: stateForSave() };
+    const { error } = await sb.from("bank_brief_saves").insert(row);
+    if (error) throw new Error("保存に失敗しました：" + error.message);
+    S.savedAt = new Date().toISOString();
+    toast("保存しました。別のパソコンやiPadからも開けます");
+  } catch (e) { toast(e.message); }
+}
+async function openSaves() {
+  let m = $("saveModal");
+  if (!m) { m = document.createElement("div"); m.id = "saveModal"; m.className = "modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true"); document.body.appendChild(m);
+    m.addEventListener("click", e => { if (e.target === m) m.style.display = "none"; }); }
+  m.style.display = "flex";
+  m.innerHTML = `<div class="box savebox"><div style="padding:20px;overflow:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">保存データを開く</h3><button class="btn sm" onclick="$('saveModal').style.display='none'">閉じる</button></div>
+    <div id="saveList" class="hint" style="margin-top:12px">読み込んでいます…</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+      <label class="btn sm" style="cursor:pointer">パソコンのファイルから開く（.json）<input type="file" accept=".json" hidden onchange="loadJSON(this);$('saveModal').style.display='none'"></label>
+      <button class="btn sm" onclick="saveJSON()">今の内容をファイルに書き出す</button></div></div></div>`;
+  const sb = sbc();
+  if (CONFIG.MODE !== "edge" || !sb) { $("saveList").textContent = "この画面（プレビュー）ではクラウドの保存データは使えません。ファイルから開いてください。"; return; }
+  const { data, error } = await sb.from("bank_brief_saves").select("id,title,period,saved_by,saved_at").order("saved_at", { ascending: false }).limit(40);
+  if (error) { $("saveList").textContent = "保存データを読み込めませんでした：" + error.message; return; }
+  $("saveList").innerHTML = (data || []).length ? `<table class="nums"><thead><tr><th>保存日時</th><th>内容</th><th>対象の期</th><th>保存した人</th><th></th></tr></thead><tbody>${data.map(r => `<tr><td>${new Date(r.saved_at).toLocaleString("ja-JP")}</td><td style="text-align:left">${esc(r.title)}</td><td style="text-align:left">${esc(r.period || "")}</td><td style="text-align:left">${esc(r.saved_by || "")}</td><td><button class="btn sm primary" onclick="loadCloud('${r.id}')">開く</button></td></tr>`).join("")}</tbody></table>` : "まだ保存データがありません。";
+}
+async function loadCloud(id) {
+  const sb = sbc(); if (!sb) return;
+  const { data, error } = await sb.from("bank_brief_saves").select("data").eq("id", id).maybeSingle();
+  if (error || !data) { toast("開けませんでした"); return; }
+  applyLoaded(data.data); $("saveModal").style.display = "none"; toast("保存データを開きました");
+}
+function applyLoaded(j) {
+  if (!canPlan()) { delete j.plan; delete j.planSim; delete j.planMemo; delete j.planAnalysis; }
+  Object.keys(pdfCache).forEach(k => delete pdfCache[k]);
+  S = Object.assign(S, j, { _busy: false, _cmpBusy: false, _visitBusy: false });
+  S.sim = Object.assign({}, SIM0, j.sim || {}); S.planBusy = false;
+  ensureBank();
+  S.step = sortedDocs().length ? 3 : (S.plan ? 7 : 1);
+  render();
+}
+/* 保存データから開いたとき、元ファイルを保存先から取り寄せる */
+async function fetchStored(d) {
+  if (d.file || !d.storagePath) return d.file || null;
+  const sb = sbc(); if (!sb) return null;
+  const { data, error } = await sb.storage.from("bank-brief").download(d.storagePath);
+  if (error || !data) return null;
+  d.file = new File([data], d.name || "file", { type: data.type || "" });
+  return d.file;
+}
+
+function bankPptTitles() {
+  ensureBank(); const { d } = getTarget(); const t = [];
+  if (cmpRows().some(r => r.eval === "plus" || r.eval === "minus")) t.push("前期決算との比較");
+  if (S.free.good.some(x => x.title)) t.push("良いご報告");
+  if (S.free.bad.some(x => x.title)) t.push("課題のご報告");
+  if (S.free.fix.some(x => x.item)) t.push("数字の訂正");
+  if (S.promises.some(p => promiseValue(p, d) !== null)) t.push("お約束といまの数字");
+  return t;
+}
+function bankDone(i) {
+  ensureBank(); const { d } = getTarget();
+  if (i === 8) { const need = S.promises.filter(p => ["warn", "bad"].includes(promiseJudge(p, d))); return !!d && need.every(p => { const g = S.gaps[p.id] || {}; return g.cause && g.action; }); }
+  if (i === 9) { const r = cmpRows(); return r.filter(x => x.eval === "plus").length >= 3; }
+  if (i === 10) return S.free.good.filter(x => x.title).length >= 3 && S.free.bad.filter(x => x.title).length >= 1;
+  if (i === 11) return S.visits.length > 0;
+  return false;
+}
+async function showNonPdfSource(d, src) {
+  if (!d.file && d.storagePath) await fetchStored(d);
+  $("srcPageLab").textContent = d.ftype === "image" ? "写真" : "テキスト";
+  const body = $("srcBody");
+  if (d.ftype === "image" && d.file) {
+    $("srcStatus").innerHTML = `写真から読み取った値です。${src?.t ? "AIが示した根拠の行を、写真の中で確かめてください。" : ""}`;
+    const url = URL.createObjectURL(d.file); body.innerHTML = `<img src="${url}" alt="元の写真" style="max-width:100%;display:block;margin:auto">`;
+  } else if (d.text || (d.file && d.ftype === "text")) {
+    const t = d.text || await d.file.text();
+    $("srcStatus").innerHTML = `テキストから読み取った値です。根拠の行を黄色で示しています。`;
+    const key = (src?.t || "").replace(/[\s,，]/g, "").slice(0, 6);
+    body.innerHTML = `<pre style="white-space:pre-wrap;font-size:13px;padding:14px">${t.split("\n").map(l => key && l.replace(/[\s,，]/g, "").includes(key) ? `<mark>${esc(l)}</mark>` : esc(l)).join("\n")}</pre>`;
+    const mk = body.querySelector("mark"); if (mk) mk.scrollIntoView({ block: "center" });
+  } else {
+    $("srcStatus").innerHTML = `<span style="color:var(--warn)">元のファイルがこの画面にありません。</span>`;
+  }
+}
+
 /* ---------- 保存・読み込み ---------- */
 function saveJSON() {
-  const base = { ...S, docs: S.docs.map(({ file, ...r }) => r), _busy: false, planBusy: false };
-  if (!canPlan()) { delete base.plan; delete base.planSim; delete base.planMemo; delete base.planAnalysis; }
+  const base = stateForSave();
   const data = JSON.stringify(base, null, 1);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
@@ -2190,7 +2896,7 @@ function saveJSON() {
 }
 function loadJSON(inp) {
   const f = inp.files[0]; if (!f) return;
-  f.text().then(t => { const j = JSON.parse(t); if (!canPlan()) { delete j.plan; delete j.planSim; delete j.planMemo; delete j.planAnalysis; } S = Object.assign(S, j, { _busy: false }); S.sim = Object.assign({}, SIM0, j.sim || {}); S.step = sortedDocs().length ? 3 : (S.plan ? 7 : 1); S.planBusy = false; render(); toast("保存データを開きました"); })
+  f.text().then(t => { applyLoaded(JSON.parse(t)); toast("保存データを開きました"); })
     .catch(() => toast("このファイルは開けません"));
   inp.value = "";
 }
@@ -2215,6 +2921,7 @@ function loadDemo() {
 
 /* ---------- 起動（本番はログイン確認を通ってから表示） ---------- */
 function boot() {
+  ensureBank();
   if (CONFIG.MODE === "edge") {
     if (!window.EC || !EC.guard) {
       $("main").innerHTML = `<h2>ログイン部品を読み込めません</h2><p class="lead">bank-brief.html を ec-auth.js と同じフォルダに置いて開いてください。</p>`;
