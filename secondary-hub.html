@@ -116,12 +116,19 @@ const TRACKS = ['未判定','情報不足','自社保有','販売','ReFort後に
 const LEVELS = [['','未採点'],['ok','問題なし（満点）'],['minor','軽微（7割）'],['fix','要是正（4割）'],['bad','重大（0点）']];
 const LV = {ok:1,minor:0.7,fix:0.4,bad:0};
 
+const PRICE_FIELDS = [
+  ['price','売値（資料に書かれた金額・円）','num'],['price_tax','売値の税','sel:税込,税別,不明'],
+  ['land_included','土地の扱い','sel:土地込み,土地別,借地,要相談,不明'],['land_price','土地の金額（円・内訳か別の場合）','num'],
+  ['fee_mode','紹介手数料','sel:なし,売値に込み,別途（率）,別途（金額）,不明'],['fee_rate','手数料率（0.03＝3％）','num'],['fee_amount','手数料の金額（円・税抜）','num'],
+  ['burden_included','連系負担金','sel:売値に込み,別途,不明'],['burden_amount','負担金が別の場合の金額（円・税抜）','num'],
+  ['fee_note','手数料などの条件（資料の記載）','text'],['price_note','価格条件のメモ','text']
+];
+const PRICE_KEYS = PRICE_FIELDS.map(f=>f[0]);
 const FIELDS = [
   ['name','物件名','text'],['prefecture','都道府県','text'],['city','市町村','text'],['address','所在地（地番）','text'],
   ['lat','緯度','num'],['lng','経度','num'],['facility_ids','設備ID（カンマ区切り）','list'],
   ['voltage','区分','sel:低圧,高圧,特別高圧'],['lots','区画数','num'],['kw_ac','AC容量（kW）','num'],['kw_dc','DC容量（kW）','num'],
   ['fit_price','FIT単価（円/kWh・税別）','num'],['interconnection_date','連系日','text'],['fit_end','FIT終了（年-月）','text'],
-  ['price','売値（円）','num'],['price_tax','売値の税','sel:税込,税別,不明'],['fee_note','手数料など','text'],
   ['annual_revenue','年間売電収入（円）','num'],['revenue_tax','売電収入の税','sel:税込,税別,不明'],['revenue_period','売電収入の期間','text'],
   ['annual_kwh','年間発電量（kWh）','num'],
   ['land_area','土地面積（㎡）','num'],['land_category','地目','text'],['land_right','土地の権利','text'],
@@ -129,6 +136,7 @@ const FIELDS = [
   ['seller','売主（社外秘）','text'],['broker','仲介会社（社外秘）','text'],['source_note','資料の出どころ','text'],
   ['sales_points','販売用のアピールポイント（社外向け）','text'],['risks_public','リスクと対策（社外向け）','text']
 ];
+const ALL_FIELDS = [...PRICE_FIELDS, ...FIELDS];
 
 /* ---------------- 共通 ---------------- */
 const $ = (s, el=document) => el.querySelector(s);
@@ -152,6 +160,43 @@ function monthsLeft(fitEnd){
   const end = Number(m[1])*12 + Number(m[2]) - 1;
   const now = new Date(); const start = now.getFullYear()*12 + now.getMonth() + 1; // 翌月から
   return Math.max(0, end - start + 1);
+}
+/* 価格の内訳：税・土地・手数料・負担金を分けて、取得総額（税抜）を出す */
+function priceBreakdown(d, r){
+  const t = S.tax_rate||0.1, rows = [], flags = [];
+  const raw = toNum(d.price); r.priceRaw = raw; r.priceRows = rows; r.priceFlags = flags;
+  if (!raw){ r.missing.push('売値'); r.P = null; r.priceEx = null; r.fee = null; return; }
+  const tax = d.price_tax || '不明', land = d.land_included || '不明', landP = toNum(d.land_price);
+  rows.push({label:'売値（資料の記載）', amount: raw, note: tax});
+  let base;
+  if (tax==='税込'){
+    if (land==='土地込み' && landP){ base = (raw - landP)/(1+t) + landP; rows.push({label:'うち消費税（土地は非課税）', amount: -( (raw-landP) - (raw-landP)/(1+t) ), note:`設備分 ${man(raw-landP)} から計算`}); }
+    else { base = raw/(1+t); rows.push({label:'うち消費税', amount: -(raw - base), note: land==='土地込み' ? '土地の金額が分からないため全額を課税として計算' : ''}); if (land==='土地込み') flags.push('土地の金額が分からないため、税抜は少し低めに出ています（土地分は非課税）'); }
+  } else {
+    base = raw; if (tax==='不明') flags.push('売値が税込か税別か不明です（税別として計算）');
+  }
+  rows.push({label:'売値（税抜）', amount: base, note:'', sub:true});
+  let total = base;
+  if (land==='土地別'){ if (landP){ total += landP; rows.push({label:'＋ 土地代（別）', amount: landP, note:'非課税'}); } else flags.push('土地代が別ですが、金額が未入力です'); }
+  if (land==='要相談' || land==='不明') flags.push('土地が売値に含まれるか確定していません（'+land+'）');
+  if (land==='借地') flags.push('借地です。地代と契約の残り期間を確認してください');
+  if (d.burden_included==='別途'){ const b = toNum(d.burden_amount); if (b){ total += b; rows.push({label:'＋ 連系負担金（別）', amount:b}); } else flags.push('連系負担金が別ですが、金額が未入力です'); }
+  else if (!d.burden_included || d.burden_included==='不明') flags.push('連系負担金が売値に含まれるか未確認です');
+  const fm = d.fee_mode || '不明'; let fee = 0, feeNote = '';
+  if (fm==='別途（率）'){ const rt = toNum(d.fee_rate) ?? S.fee_rate ?? 0; fee = base*rt; feeNote = `売値の${pct(rt,1)}`; if (toNum(d.fee_rate)==null){ feeNote += '（率は未確認・仮定）'; flags.push('紹介手数料の率が未確認です（'+pct(rt,1)+'で計算しています）'); } }
+  else if (fm==='別途（金額）'){ fee = toNum(d.fee_amount)||0; feeNote = '金額で指定'; if (!toNum(d.fee_amount)) flags.push('手数料の金額が未入力です'); }
+  else if (fm==='不明'){ flags.push('紹介手数料がかかるか未確認です（手数料0円で計算しています）'); }
+  else feeNote = fm;
+  if (fee) rows.push({label:'＋ 紹介手数料', amount: fee, note: feeNote});
+  total += fee;
+  rows.push({label:'取得総額（税抜）', amount: total, note:'査定に使う金額', total:true});
+  r.priceEx = base; r.fee = fee; r.feeAssumed = false; r.P = total; r.priceConfirmed = !flags.length;
+  for (const f of flags) r.warnings.push('【価格】'+f);
+}
+function priceTable(a){
+  if (!a.priceRows || !a.priceRows.length) return '<p class="muted">売値が未入力です。</p>';
+  return `<table>${a.priceRows.map(x=>`<tr${x.total?' style="background:#f0f5f3"':''}><td>${x.total?'<b>':''}${esc(x.label)}${x.total?'</b>':''}</td><td class="num">${x.total?'<b>':''}${yen(x.amount)}${x.total?'</b>':''}</td><td class="muted">${esc(x.note||'')}</td></tr>`).join('')}</table>
+  ${a.priceFlags.length?a.priceFlags.map(f=>`<div class="alert warn">${esc(f)}</div>`).join(''):'<div class="alert ok">価格の条件はすべて確定しています。</div>'}`;
 }
 function irr(cfs){
   const f = r => cfs.reduce((a,c,i)=>a + c/Math.pow(1+r,i), 0);
@@ -186,10 +231,9 @@ function assess(p){
   if (!rev && kwdc && fit){ rev = kwdc*(S.expected_yield||1150)*fit; r.revEstimated = true; r.missing.push('売電実績（標準発電量で仮計算中）'); }
   r.rev = rev;
   if (rev && fit && kwdc){ r.kwh = rev/fit; r.yield = r.kwh/kwdc; r.gap = 1 - r.yield/(S.expected_yield||1150); }
-  const price = toEx(toNum(d.price), d.price_tax); r.priceEx = price;
-  if (!price) r.missing.push('売値');
-  if (d.price_tax==='不明' || (d.price && !d.price_tax)) r.warnings.push('売値が税込か税別か不明です（税別として計算）');
-  r.fee = price ? price*(S.fee_rate||0) : null; r.P = price ? price + r.fee : null;
+  priceBreakdown(d, r);
+  if (!kwac || !toNum(d.kw_ac)) r.warnings.push('AC容量が未入力です（経費とパワコン費用をDC容量で仮計算）');
+  if (d.annual_revenue && (!d.revenue_tax || d.revenue_tax==='不明')) r.warnings.push('売電収入が税込か税別か不明です（税別として計算）');
   r.opex = kwac ? (hv ? Math.max(S.opex_hv_min||0, kwac*(S.opex_hv_per_kw||0)) : kwac*(S.opex_lv_per_kw||0)) : 0;
   r.pcs = kwac ? kwac*(hv ? (S.pcs_hv_per_kw||0) : (S.pcs_lv_per_kw||0)) : 0;
   // 格付け
@@ -229,7 +273,7 @@ function assess(p){
     if (r.P){
       r.ratio = r.P/tot; r.gapFit = net - r.P;
       r.irrFit = irr([-r.P, ...fitOnly]); r.irrAll = irr([-r.P, ...all]);
-      r.surface = rev/price;
+      r.surface = rev/r.P;
       r.fitJudge = r.ratio <= r.line6 ? '◎ FIT内でIRR目標以上' : (r.ratio <= r.limit ? '○ FIT内で回収可' : '✕ FIT内で回収不可');
     }
   }
@@ -254,6 +298,7 @@ function assess(p){
   else if (r.revEstimated || r.years==null || !fit){ r.candidate='情報不足'; r.reasons.push('判断に必要な数字が足りない：'+r.missing.join('、')); }
   else if (r.years >= (S.own_min_fit_years||10) && !/賃|借/.test(land)){ r.candidate='自社保有'; r.reasons.push(`FIT残り${r.years.toFixed(1)}年（基準${S.own_min_fit_years}年以上）`); if (/所有|売買/.test(land)) r.reasons.push('土地を所有できる'); }
   else { r.candidate='販売'; if (r.years < (S.own_min_fit_years||10)) r.reasons.push(`FIT残り${r.years.toFixed(1)}年で、自社保有の基準（${S.own_min_fit_years}年）より短い`); if (/賃|借/.test(land)) r.reasons.push('土地が借地'); }
+  if (r.P && !r.priceConfirmed) r.reasons.push('価格の条件（税・土地・手数料・負担金）に未確定のところがあり、数字は仮のものです');
   if (r.P && r.limit!=null && r.ratio > r.limit) r.reasons.push(`今の売値ではFIT期間内に回収できない（価格比率${pct(r.ratio)}＞回収限界${pct(r.limit)}）。価格交渉が前提`);
   if (r.buy!=null && r.P) r.reasons.push(`当社の買取額の目安は${oku(r.buy)}（売値との差 ${oku(r.P - r.buy)}）`);
   return r;
@@ -308,13 +353,13 @@ function renderList(m){
       <button class="btn right" onclick="go('intake')">＋ 物件を取り込む</button>
     </div>
     <div style="overflow:auto"><table>
-      <tr><th>物件</th><th>区分</th><th class="num">DC</th><th class="num">FIT残り</th><th class="num">売値</th><th class="num">価格比率</th><th>FIT内回収</th><th>振り分け</th><th>判断材料</th><th>状況</th><th>担当・期限</th></tr>
+      <tr><th>物件</th><th>区分</th><th class="num">DC</th><th class="num">FIT残り</th><th class="num">取得総額</th><th class="num">価格比率</th><th>FIT内回収</th><th>振り分け</th><th>判断材料</th><th>状況</th><th>担当・期限</th></tr>
       ${rows.map(({p,a})=>`<tr class="click" onclick="openProp('${p.id}')">
         <td><b>${esc(p.name)}</b><div class="muted">${shortId(p.id)}${p.is_stock?' ・<span class="tag t-sell">販売ストック</span>':''}</div></td>
         <td>${esc(p.data.voltage||'―')}</td>
         <td class="num">${num(p.data.kw_dc,1)}kW</td>
         <td class="num">${a.years==null?'―':a.years.toFixed(1)+'年'}</td>
-        <td class="num">${oku(a.P)}<div class="muted">税抜・手数料込</div></td>
+        <td class="num">${oku(a.P)}<div class="muted">取得総額（税抜）${a.P&&!a.priceConfirmed?'<br><span class="tag t-warn">価格未確定</span>':''}</div></td>
         <td class="num">${pct(a.ratio)}<div class="muted">限界 ${pct(a.limit)}</div></td>
         <td>${a.fitJudge?esc(a.fitJudge):'―'}${a.revEstimated?'<div class="muted">※売電は仮計算</div>':''}</td>
         <td>${p.track!=='未判定'?trackTag(p.track)+'<div class="muted">決定済み</div>':trackTag(a.candidate)+'<div class="muted">候補</div>'}</td>
@@ -381,7 +426,10 @@ const EXTRACT_SYSTEM = `あなたは太陽光発電所の売買物件の資料�
 {"name":物件名（無ければ「都道府県+市町村+容量」）,"prefecture":"","city":"","address":"地番まで","lat":数値,"lng":数値,"facility_ids":["設備ID"],
 "voltage":"低圧|高圧|特別高圧"（AC50kW未満は低圧、2000kW未満は高圧）,"lots":区画数,"kw_ac":数値,"kw_dc":数値,
 "fit_price":FIT単価（税別の円/kWh）,"interconnection_date":"YYYY-MM-DD か YYYY-MM","fit_end":"YYYY-MM"（記載があれば。無ければ連系の20年後の前月を入れ、notesにその旨）,
-"price":売値（円）,"price_tax":"税込|税別|不明","fee_note":"紹介手数料などの条件",
+"price":売値（資料に書かれた金額そのまま・円）,"price_tax":"税込|税別|不明"（記載が無ければ不明）,
+"land_included":"土地込み|土地別|借地|要相談|不明"（土地が売値に含まれるか。『価格に含む』なら土地込み）,"land_price":土地の金額（内訳や別途の記載がある場合のみ）,
+"fee_mode":"なし|売値に込み|別途（率）|別途（金額）|不明"（『＋紹介手数料』は別途。率も金額も無ければ不明）,"fee_rate":手数料率（3%なら0.03。記載がある場合のみ）,"fee_amount":手数料の金額,
+"burden_included":"売値に込み|別途|不明"（連系負担金）,"burden_amount":負担金が別の場合の金額,"fee_note":"手数料などの条件（記載どおり）","price_note":"価格条件の補足（要相談の点など）",
 "annual_revenue":年間売電収入（円）,"revenue_tax":"税込|税別|不明","revenue_period":"対象期間","annual_kwh":年間発電量,
 "land_area":土地面積㎡,"land_category":"地目","land_right":"所有（売買）|賃借|地上権 など",
 "panel":"メーカー型式","panel_count":枚数,"pcs":"メーカー型式","pcs_count":台数,"monitoring":"遠隔監視",
@@ -440,7 +488,7 @@ function drawIntakeResult(){
     ${j.notes?`<div class="alert info">${esc(j.notes)}</div>`:''}
     <p class="muted">${target?'オレンジの欄は、登録済みの内容と読み取った内容が違う項目です。正しい方に直してから反映してください。':'空欄は資料から読み取れなかった項目です。分かる範囲で入力してください。'}</p>
     <div class="grid2" id="exForm">
-      ${FIELDS.map(([k,l,t])=>{
+      ${ALL_FIELDS.map(([k,l,t])=>{
         let v = j[k]; if (target && (v==null||v==='') ) v = base[k];
         const changed = target && j[k]!=null && j[k]!=='' && base[k]!=null && String(base[k])!==String(j[k]);
         return fieldInput(k,l,t,v,changed, changed?`登録済み：${Array.isArray(base[k])?base[k].join(','):base[k]}`:'');
@@ -522,7 +570,7 @@ function renderDetail(m){
       <div class="kpi"><span>規模</span><b>${num(d.kw_dc,1)}kW</b><span>${esc(d.voltage||'')} AC${num(d.kw_ac,1)}kW</span></div>
       <div class="kpi"><span>FIT残り</span><b>${a.years==null?'―':a.years.toFixed(1)+'年'}</b><span>${esc(d.fit_price||'―')}円・${esc(d.fit_end||'')}まで</span></div>
       <div class="kpi"><span>年間売電（税抜）</span><b>${man(a.rev)}</b><span>${a.revEstimated?'標準発電量で仮計算':'1kWあたり'+num(a.yield)+'kWh'}</span></div>
-      <div class="kpi"><span>売値（税抜・手数料込）</span><b>${oku(a.P)}</b><span>表面利回り ${pct(a.surface)}</span></div>
+      <div class="kpi"><span>取得総額（税抜）${a.P&&!a.priceConfirmed?' <span class="tag t-warn">未確定</span>':''}</span><b>${oku(a.P)}</b><span>売値 ${oku(a.priceRaw)}（${esc(d.price_tax||'税不明')}）${a.fee?`＋手数料 ${man(a.fee)}${a.feeAssumed?'（仮定）':''}`:''}<br>表面利回り ${pct(a.surface)}</span></div>
       <div class="kpi"><span>価格比率／回収限界</span><b>${pct(a.ratio)}</b><span>限界 ${pct(a.limit)}・目標IRRライン ${pct(a.line6)}</span></div>
       <div class="kpi"><span>当社の買取額の目安</span><b>${oku(a.buy)}</b><span>格付け ${a.rank||'未採点（Bで計算）'}・掛け率${pct(a.buyRate,0)}</span></div>
     </div>
@@ -545,11 +593,16 @@ function dInfo(b,p){
     </div>
     <div class="field" style="margin-top:8px"><label>メモ（社内）</label><textarea data-m="notes">${esc(p.notes||'')}</textarea></div>
   </div>
+  <div class="card"><h2>価格の条件と内訳</h2>
+    <p class="muted">物件は税込・税別・土地込み・土地別・手数料込み・別途など、さまざまな形で届きます。資料の記載どおりに売値を入れ、条件を選ぶと、査定に使う「取得総額（税抜）」が計算されます。</p>
+    <div class="grid2" id="prForm">${PRICE_FIELDS.map(([k,l,t])=>fieldInput(k,l,t,p.data[k],false,'')).join('')}</div>
+    <h3>内訳</h3>${priceTable(assess(p))}
+  </div>
   <div class="card"><h2>物件情報</h2><div class="grid2" id="pForm">${FIELDS.map(([k,l,t])=>fieldInput(k,l,t,p.data[k],false,'')).join('')}</div>
   <div class="row" style="margin-top:12px"><button class="btn" id="saveInfo">保存する</button>
   ${EC.can('admin','manager')?'<button class="btn danger sm right" id="delProp">この物件を削除</button>':''}</div></div>`;
   $('#saveInfo').onclick = async () => {
-    const data = Object.assign({}, p.data, readForm('#pForm'));
+    const data = Object.assign({}, p.data, readForm('#pForm'), readForm('#prForm'));
     for (const k of Object.keys(data)) if (data[k]==null) delete data[k];
     p.data = data; if (data.name) p.name = data.name;
     document.querySelectorAll('#mgForm [data-m], [data-m="notes"]').forEach(el => p[el.dataset.m] = el.value || null);
@@ -586,9 +639,11 @@ function dAssess(b,p,a,canDecide){
   </div>
   <div class="card">
     <h2>数字（すべて税抜）</h2>
+    <h3 style="margin-top:0">価格の内訳</h3>${priceTable(a)}
+    <h3>査定</h3>
     <table>
       <tr><th>項目</th><th class="num">値</th><th>説明</th></tr>
-      <tr><td>売値（手数料込）</td><td class="num">${yen(a.P)}</td><td class="muted">手数料は売値の${pct(S.fee_rate,0)}で計算</td></tr>
+      <tr><td>取得総額（税抜）</td><td class="num">${yen(a.P)}</td><td class="muted">売値（税抜）＋土地代・負担金（別の場合）＋手数料</td></tr>
       <tr><td>FIT残り期間の売電総額</td><td class="num">${yen(a.totFit)}</td><td class="muted">劣化 年${pct(S.degradation,1)}</td></tr>
       <tr><td>FIT内の手取り</td><td class="num">${yen(a.netFit)}</td><td class="muted">経費 年${man(a.opex)}、${S.pcs_year}年目にパワコン ${man(a.pcs)}</td></tr>
       <tr><td><b>価格比率</b></td><td class="num"><b>${pct(a.ratio)}</b></td><td class="muted">売値 ÷ 売電総額</td></tr>
@@ -716,8 +771,8 @@ function docShell(title, body){
 }
 function buyerView(p){
   // 買主目線：販売価格で買った場合
-  const q = JSON.parse(JSON.stringify(p)); q.data = Object.assign({}, p.data, {price: p.sale_price||null, price_tax:'税別'});
-  const s0 = S.fee_rate; S.fee_rate = 0; const a = assess(q); S.fee_rate = s0; return a;
+  const q = JSON.parse(JSON.stringify(p)); q.data = Object.assign({}, p.data, {price: p.sale_price||null, price_tax:'税別', land_included:'土地込み', land_price:null, fee_mode:'なし', burden_included:'売値に込み'});
+  return assess(q);
 }
 function stageBody(p, stage){
   const d = p.data||{}, a = assess(p), b = buyerView(p);
@@ -760,9 +815,9 @@ function internalBody(p){
   return `<h1>一次査定レポート（社内用）</h1><div class="sub">${esc(p.name)}　${shortId(p.id)}　${new Date().toLocaleDateString('ja-JP')}　作成：${esc(EC.me.full_name||EC.me.email)}</div>
   <h2>結論</h2><p>アプリの候補：<b>${esc(a.candidate)}</b>${p.track!=='未判定'?'　／　決定：<b>'+esc(p.track)+'</b>（'+esc(p.track_reason||'')+'）':''}</p><ul>${a.reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
   ${a.warnings.length?`<h2>注意点</h2><ul>${a.warnings.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
-  <h2>物件</h2><table>${FIELDS.filter(([k])=>d[k]!=null&&d[k]!=='').map(([k,l])=>`<tr><th>${esc(l)}</th><td>${esc(Array.isArray(d[k])?d[k].join('、'):d[k])}</td></tr>`).join('')}</table>
+  <h2>物件</h2><table>${ALL_FIELDS.filter(([k])=>d[k]!=null&&d[k]!=='').map(([k,l])=>`<tr><th>${esc(l)}</th><td>${esc(Array.isArray(d[k])?d[k].join('、'):d[k])}</td></tr>`).join('')}</table>
   <h2>数字（税抜）</h2><table>
-  <tr><th>売値（手数料込）</th><td class="num">${yen(a.P)}</td></tr><tr><th>年間売電</th><td class="num">${yen(a.rev)}${a.revEstimated?'（仮計算）':''}</td></tr>
+  <tr><th>取得総額（税抜）</th><td class="num">${yen(a.P)}${a.priceConfirmed?'':'（価格条件に未確定あり）'}</td></tr><tr><th>年間売電</th><td class="num">${yen(a.rev)}${a.revEstimated?'（仮計算）':''}</td></tr>
   <tr><th>価格比率／回収限界／目標IRRライン</th><td class="num">${pct(a.ratio)}／${pct(a.limit)}／${pct(a.line6)}</td></tr>
   <tr><th>FIT内回収</th><td class="num">${esc(a.fitJudge||'―')}</td></tr>
   <tr><th>IRR（FITのみ／卒FIT込み）</th><td class="num">${pct(a.irrFit)}／${pct(a.irrAll)}</td></tr>
