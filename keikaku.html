@@ -269,6 +269,18 @@ main{padding:26px 30px 120px;max-width:1220px;width:100%}
 .article .kk-table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px;display:block;overflow-x:auto}
 .article .kk-table td{border:1px solid var(--rule);padding:7px 10px;vertical-align:top}
 .article .kk-img-missing{color:var(--ink-3);font-size:12px}
+.article .kk-h{font-size:16px;margin:1.6em 0 .6em;padding-bottom:4px;border-bottom:1px solid var(--rule-2);color:var(--navy)}
+.article h4.kk-h{font-size:14.5px;border-bottom:0}
+.viewsw{display:inline-flex;margin:14px 0 10px;border:1px solid var(--rule);border-radius:9px;overflow:hidden;background:#fff}
+.viewsw button{border:0;background:#fff;padding:7px 14px;font-size:12.5px;cursor:pointer;color:#5B6475}
+.viewsw button.on{background:var(--navy);color:#fff;font-weight:700}
+.paper{background:var(--card);border:1px solid var(--rule-2);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow)}
+.paperhead{display:flex;align-items:center;gap:10px;margin-bottom:10px;color:var(--navy)}
+.paperpages{display:flex;flex-direction:column;gap:14px}
+.paperpage{display:block;border:1px solid var(--rule);border-radius:4px;cursor:zoom-in;background:#fff}
+.paperzoom{position:fixed;inset:0;z-index:9999;background:rgba(10,18,32,.88);overflow:auto;padding:52px 16px 24px;text-align:center}
+.paperzoom canvas{max-width:none;width:min(1600px,160vw);height:auto;background:#fff}
+.paperzoom .pzclose{position:fixed;top:12px;right:16px;z-index:2}
 
 .seclist{background:var(--card);border:1px solid var(--rule-2);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
 .secrow{display:flex;align-items:center;gap:12px;width:100%;background:none;border:0;
@@ -949,7 +961,9 @@ const CFG = {
   SUPABASE_KEY : 'sb_publishable_yAUGrTJjqg56S16D7BI2oQ_pbt1olLa',
   BUCKET       : 'keikaku',
   APP_ID       : 'keikaku',
-  APP_VERSION  : '2.7',
+  APP_VERSION  : '2.8',
+  // 紙面表示：印刷用の経営計画書PDF（Supabase Storage の keikaku バケット内）
+  PAPER_PDF    : 'paper/19.pdf',
   // 経営コンパスAI：共通のAI中継（APIキーはEdge Function側。HTMLには書かない）
   AI_URL       : 'https://aakofrzurgwrkctunthw.supabase.co/functions/v1/ai',
   SYNC_MINUTES : 15,
@@ -1111,7 +1125,7 @@ function drawWatermark() {
    データ読み込み
    ============================================================ */
 async function loadAll() {
-  const [tabs, secs, reads, notes, rels, acks, sync, updates, seen, links, catalog] = await Promise.all([
+  const [tabs, secs, reads, notes, rels, acks, sync, updates, seen, links, catalog, paper] = await Promise.all([
     sbGet('kk_tabs',     'select=*&order=sort_order'),
     sbGet('kk_sections', 'select=id,source,tab_id,parent_id,level,title,path,sort_order,body_html,body_text,page_no,updated_at&deleted_at=is.null&order=tab_id,sort_order'),
     sbGet('kk_reads',    `select=section_id&user_email=eq.${encodeURIComponent(S.me.email)}`),
@@ -1122,14 +1136,18 @@ async function loadAll() {
     sbGet('kk_app_updates', 'select=*&order=released_at.desc,id.desc&limit=30').catch(()=>[]),
     sbGet('kk_manual_seen', `select=version&user_email=eq.${encodeURIComponent(S.me.email)}`).catch(()=>[]),
     sbGet('kk_policy_links', 'select=*&order=policy_key,sort_order,id').catch(()=>[]),
-    loadCatalog()
+    loadCatalog(),
+    sbGet('kk_paper_pages', `select=*&term=eq.${CFG.TERM}&order=page_from`).catch(()=>[])
   ]);
+  S.paperRows = paper || [];
+  S.paper = Object.fromEntries(S.paperRows.map(r => [polKey(r.policy_key), r]));
   S.links   = links || [];
   S.catalog = catalog || {};
   S.updates  = updates || [];
   S.seenVer  = seen?.[0]?.version || null;
   const src = r => r.source || 'keikaku';
   S.tabs     = tabs.filter(t => src(t) === 'keikaku');
+  addPaperOnlyTabs();
   S.sections = secs.filter(x => src(x) === 'keikaku');
 
   // 用語集：レベル3の見出しが1語。親（あ・い・う…）でまとめる。
@@ -1228,6 +1246,101 @@ function relAppsBlock(list, policyName) {
 }
 function bindRelApps(scope, sectionId) {
   scope.querySelectorAll('[data-relapp]').forEach(a => a.addEventListener('click', () => log('open_app', sectionId || null, a.dataset.relapp)));
+}
+
+/* ============================================================
+   紙面表示（印刷用PDFを、紙と同じページのまま見せる）
+   本のページ番号 p は、PDFでは見開き1枚 = floor(p/2)+1 ページ目
+   ============================================================ */
+const paperPdfPage = p => Math.floor(p / 2) + 1;
+function paperFor(title) { return S.paper?.[polKey(title)] || null; }
+/** 原本に見出しが無く、紙にだけある章（事業年度計画・カレンダーなど）を目次に差し込む */
+function addPaperOnlyTabs() {
+  const extras = (S.paperRows || []).filter(r => r.extra);
+  if (!extras.length) return;
+  const pageOf = t => paperFor(t.title)?.page_from ?? null;
+  extras.forEach(r => {
+    const pt = { id: 'paper:' + r.policy_key, title: r.title || r.policy_key, source: 'keikaku', paper: r };
+    let at = S.tabs.length;
+    for (let i = 0; i < S.tabs.length; i++) {
+      const pg = S.tabs[i].paper ? S.tabs[i].paper.page_from : pageOf(S.tabs[i]);
+      if (pg != null && pg > r.page_from) { at = i; break; }
+    }
+    S.tabs.splice(at, 0, pt);
+  });
+}
+let _pdfLib = null, _pdfDoc = null;
+async function loadPdfLib() {
+  if (_pdfLib) return _pdfLib;
+  await new Promise((ok, ng) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    sc.onload = ok; sc.onerror = ng; document.head.appendChild(sc);
+  });
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  return (_pdfLib = window.pdfjsLib);
+}
+async function paperDoc() {
+  if (_pdfDoc) return _pdfDoc;
+  const lib = await loadPdfLib();
+  const url = await signedImg(CFG.PAPER_PDF);
+  if (!url) throw new Error('紙面のPDFがまだ登録されていません');
+  _pdfDoc = await lib.getDocument({ url }).promise;
+  return _pdfDoc;
+}
+function paperBlock(row) {
+  if (!row) return '';
+  return `<div class="paper" id="paper" data-from="${row.page_from}" data-to="${row.page_to}">
+    <div class="paperhead">
+      <b>紙面</b><span class="muted">手帳 P.${row.page_from}${row.page_to > row.page_from ? '〜' + row.page_to : ''}</span>
+      <span class="muted" style="margin-left:auto;font-size:11.5px">画像を押すと大きく表示します</span>
+    </div>
+    <div class="paperpages protect" id="paperpages"><p class="muted">紙面を読み込んでいます…</p></div>
+  </div>`;
+}
+async function renderPaper(box, from, to) {
+  try {
+    const doc = await paperDoc();
+    const p1 = paperPdfPage(from), p2 = Math.min(paperPdfPage(to), doc.numPages);
+    box.innerHTML = '';
+    const w = Math.min(box.clientWidth || 900, 1200);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (let n = p1; n <= p2; n++) {
+      const page = await doc.getPage(n);
+      const v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: (w * dpr) / v1.width });
+      const cv = document.createElement('canvas');
+      cv.width = vp.width; cv.height = vp.height; cv.className = 'paperpage'; cv.dataset.n = n;
+      cv.style.width = '100%';
+      box.appendChild(cv);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      cv.onclick = () => zoomPaper(n);
+    }
+  } catch (e) {
+    box.innerHTML = `<p class="muted">紙面を表示できませんでした（${esc(e.message || String(e))}）。下の「テキスト」で読めます。</p>`;
+  }
+}
+async function zoomPaper(n) {
+  const ov = document.createElement('div');
+  ov.className = 'paperzoom protect';
+  ov.innerHTML = '<button class="btn ghost sm pzclose">閉じる ×</button><p class="muted" style="color:#fff">読み込み中…</p>';
+  document.body.appendChild(ov);
+  ov.querySelector('.pzclose').onclick = () => ov.remove();
+  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  try {
+    const doc = await paperDoc(); const page = await doc.getPage(n);
+    const v1 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: Math.max(2, (Math.max(window.innerWidth, 1200) * 1.6) / v1.width) });
+    const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    ov.querySelector('p')?.remove(); ov.appendChild(cv);
+  } catch { ov.querySelector('p').textContent = '表示できませんでした'; }
+}
+function viewPaperTab(v, t) {
+  v.innerHTML = `<div class="eyebrow">章（紙面のみ）</div>
+    <div class="sectitle"><h2>${esc(t.title)}</h2></div>
+    ${paperBlock(t.paper)}`;
+  renderPaper($('#paperpages'), t.paper.page_from, t.paper.page_to);
 }
 
 function latestVer() { return S.updates[0]?.version || CFG.APP_VERSION; }
@@ -1424,7 +1537,10 @@ function kpi(icon, label, val, unit, pct, cls, hint) {
    ------------------------------------------------------------ */
 function viewTab(v) {
   const t = S.tabs.find(x => x.id === S.route.arg);
+  if (t?.paper) return viewPaperTab(v, t);
   const list = S.sections.filter(s => s.tab_id === S.route.arg);
+  // 1つの方針＝1ページ：章を開いたら、そのまま本文（紙面）を出す
+  if (list.length === 1) { S.route = { name: 'sec', arg: list[0].id }; return viewSection(v); }
   v.innerHTML = `
     <div class="eyebrow">章</div>
     <div class="sectitle"><h2>${esc(t ? t.title.trim() : '')}</h2>
@@ -1462,9 +1578,13 @@ async function viewSection(v) {
         <span class="muted mono" style="font-size:11px">更新 ${fmt(s.updated_at)}</span>
       </div>
     </div>
-    <div class="readpane"><div class="article protect" id="art">${s.body_html || '<p class="muted">本文なし</p>'}</div></div>
-
     ${relAppsBlock(linksFor(secTitles(s)), (String(s.path||'').split(' > ')[0] || s.title).trim())}
+
+    ${(() => { const pr = s.level === 1 ? paperFor(S.tabs.find(x => x.id === s.tab_id)?.title || s.title) : null;
+      return pr ? `<div class="viewsw" id="viewsw"><button class="on" data-mode="paper">紙面で見る</button><button data-mode="text">テキストで読む（検索・用語リンク）</button></div>
+        ${paperBlock(pr)}` : ''; })()}
+
+    <div class="readpane" id="textpane"><div class="article protect" id="art">${s.body_html || '<p class="muted">本文なし</p>'}</div></div>
 
     <div class="card" style="margin-top:14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-left:4px solid var(--gold)">
       <img src="${IMG.face}" alt="" style="width:44px;height:44px;border-radius:50%">
@@ -1504,6 +1624,17 @@ async function viewSection(v) {
   bindRelApps(v, s.id);
   hydrateImages(v);
   linkTerms($('#art'));
+  if ($('#paper')) {
+    const setMode = m => {
+      $('#paper').style.display = m === 'paper' ? '' : 'none';
+      $('#textpane').style.display = m === 'text' ? '' : 'none';
+      $$('#viewsw button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+      lsSet('kk_viewmode', m);
+    };
+    $$('#viewsw button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+    setMode(lsGet('kk_viewmode', 'paper'));
+    renderPaper($('#paperpages'), +$('#paper').dataset.from, +$('#paper').dataset.to);
+  }
   $('#secai').onclick = () => openChat({ sec:s });
   $('#quizgo').onclick = () => startQuiz(s, $('#quizbox'));
   $('#casego').onclick = () => startCase(s, $('#casebox'));
