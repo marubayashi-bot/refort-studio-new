@@ -150,6 +150,22 @@ main{padding:26px 30px 120px;max-width:1220px;width:100%}
   display:inline-flex;align-items:center;gap:8px;justify-content:center}
 .btn:hover{background:var(--navy-2)}
 .btn.ghost{background:#fff;color:var(--navy);border:1px solid var(--rule)}
+.btn.sm{padding:5px 11px;font-size:11.5px}
+.relapps{margin:14px 0 4px;padding:14px 16px;border:1px solid var(--rule);border-left:4px solid var(--navy);border-radius:10px;background:#F7F9FC}
+.relapps.empty{display:flex;align-items:center;justify-content:space-between;gap:10px;border-left-color:var(--rule);background:#fff}
+.relhead{display:flex;align-items:center;gap:8px;margin-bottom:10px;color:var(--navy)}
+.relhead .muted{font-size:11.5px;margin-left:auto}
+.relgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.relapp{display:flex;flex-direction:column;gap:3px;padding:11px 13px;background:#fff;border:1px solid var(--rule);border-radius:9px;text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
+.relapp:hover{border-color:var(--navy);box-shadow:0 2px 8px rgba(16,36,72,.10)}
+.relapp .nm{font-weight:700;color:var(--navy);font-size:13.5px}
+.relapp .ds{font-size:11.5px;color:#5B6475;line-height:1.5}
+.relapp .go{font-size:11px;color:var(--navy);margin-top:auto;padding-top:4px;font-weight:600}
+.lchip{display:inline-flex;align-items:center;gap:4px;margin:2px 4px 2px 0;padding:3px 4px 3px 9px;border-radius:99px;background:#EEF2F8;font-size:12px}
+.lchip button{border:0;background:transparent;cursor:pointer;color:#8A8F99;font-size:13px;line-height:1;padding:0 4px}
+.lchip button:hover{color:var(--shu)}
+.linktbl td{vertical-align:top}
+.linktbl select,.linktbl input{padding:6px 8px;border:1px solid var(--rule);border-radius:6px;font-size:12px}
 .btn.ghost:hover{background:#F0F5FA}
 .btn.gold{background:linear-gradient(180deg,#D4B56E,#C5A35A);color:#1B2336;font-weight:700;box-shadow:0 3px 10px rgba(197,163,90,.35)}
 .btn.gold:hover{background:linear-gradient(180deg,#DCBF7C,#CBAA62)}
@@ -933,17 +949,17 @@ const CFG = {
   SUPABASE_KEY : 'sb_publishable_yAUGrTJjqg56S16D7BI2oQ_pbt1olLa',
   BUCKET       : 'keikaku',
   APP_ID       : 'keikaku',
-  APP_VERSION  : '2.6',
+  APP_VERSION  : '2.7',
   // 経営コンパスAI：共通のAI中継（APIキーはEdge Function側。HTMLには書かない）
   AI_URL       : 'https://aakofrzurgwrkctunthw.supabase.co/functions/v1/ai',
   SYNC_MINUTES : 15,
-  TERM         : 18,
+  TERM         : 19,
   // GAS ウェブアプリのURL（「今すぐ同期」で呼ぶ）
   SYNC_ENDPOINT: 'https://script.google.com/macros/s/AKfycbHH7mCjy0001R8M9NxfqmAzzEuZgpQigET5pgX0ReddT5CmsuINkj7nDb-z21NaHDirg/exec',
   SYNC_TOKEN   : 'ec-keikaku-sync-2026-q7m3fa9k',
   // 原本（Googleドキュメント）。社長・総務にだけ「原本を開く」を出す
   DOC_URLS     : {
-    keikaku: 'https://docs.google.com/document/d/1VaW0NzpsA-2A9Q7if2ioHhPCdwO0uf5gODcqjzMZ9us/edit',
+    keikaku: 'https://docs.google.com/document/d/1ZGkJrfdRgC5E4SbL6MCULd2ItO3IgalbH3BdPIgDfLg/edit',  // 第19期 経営計画書（原本）
     yougo:   'https://docs.google.com/document/d/1RqFjuta6Vfxar-HkmTUNnu7-3vUz42u0Fj4_ayAbjCc/edit'
   },
   // 編集権限（社長・総務のみ）
@@ -1095,7 +1111,7 @@ function drawWatermark() {
    データ読み込み
    ============================================================ */
 async function loadAll() {
-  const [tabs, secs, reads, notes, rels, acks, sync, updates, seen] = await Promise.all([
+  const [tabs, secs, reads, notes, rels, acks, sync, updates, seen, links, catalog] = await Promise.all([
     sbGet('kk_tabs',     'select=*&order=sort_order'),
     sbGet('kk_sections', 'select=id,source,tab_id,parent_id,level,title,path,sort_order,body_html,body_text,page_no,updated_at&deleted_at=is.null&order=tab_id,sort_order'),
     sbGet('kk_reads',    `select=section_id&user_email=eq.${encodeURIComponent(S.me.email)}`),
@@ -1104,8 +1120,12 @@ async function loadAll() {
     sbGet('kk_release_acks', `select=release_id&user_email=eq.${encodeURIComponent(S.me.email)}`),
     sbGet('kk_sync_log', 'select=*&order=started_at.desc&limit=1'),
     sbGet('kk_app_updates', 'select=*&order=released_at.desc,id.desc&limit=30').catch(()=>[]),
-    sbGet('kk_manual_seen', `select=version&user_email=eq.${encodeURIComponent(S.me.email)}`).catch(()=>[])
+    sbGet('kk_manual_seen', `select=version&user_email=eq.${encodeURIComponent(S.me.email)}`).catch(()=>[]),
+    sbGet('kk_policy_links', 'select=*&order=policy_key,sort_order,id').catch(()=>[]),
+    loadCatalog()
   ]);
+  S.links   = links || [];
+  S.catalog = catalog || {};
   S.updates  = updates || [];
   S.seenVer  = seen?.[0]?.version || null;
   const src = r => r.source || 'keikaku';
@@ -1148,6 +1168,66 @@ async function loadAll() {
   renderRail();
   updateCorrBadge();
   updateManualBadge();
+}
+
+/* ============================================================
+   方針 × 関連アプリ（各方針から、実行に使うアプリへ飛べるようにする）
+   リンクは kk_policy_links に「方針名」で持つ。期が変わって見出しIDが
+   変わっても、方針名が同じならそのまま引き継がれる。
+   ============================================================ */
+const APP_BASE = 'https://marubayashi-bot.github.io/refort-studio-new/';
+function polKey(t) {
+  return String(t || '')
+    .replace(/[\s　*＊【】\[\]「」]/g, '')
+    .replace(/^(再エネ事業|太陽光発電事業)/, '')
+    .replace(/^第?[0-9０-９]+[章\.．、)）]/, '');
+}
+async function loadCatalog() {
+  try {
+    const r = await sbGet('app_portal_config', 'id=eq.1&select=data');
+    const apps = r?.[0]?.data?.apps || [];
+    const m = {};
+    apps.forEach(a => {
+      const f = String(a.url || '').split('?')[0].split('/').pop();
+      if (f) m[f] = { name: a.name, desc: a.desc || '', status: a.status || '', url: a.url };
+    });
+    return m;
+  } catch { return {}; }
+}
+function appUrl(l) {
+  if (l.url) return l.url;
+  const c = S.catalog?.[l.app_file];
+  return c?.url || (APP_BASE + l.app_file);
+}
+function appName(l) { return l.label || S.catalog?.[l.app_file]?.name || l.app_file || 'アプリ'; }
+/** 見出し（タブ名・パスの各段）から、ひもづくアプリを集める */
+function linksFor(titles) {
+  const keys = new Set(titles.map(polKey).filter(Boolean));
+  const seen = new Set();
+  return (S.links || []).filter(l => keys.has(polKey(l.policy_key)))
+    .filter(l => { const k = l.app_file || l.url; if (seen.has(k)) return false; seen.add(k); return true; });
+}
+function secTitles(s) {
+  const t = S.tabs.find(x => x.id === s.tab_id);
+  return [t?.title || '', ...String(s.path || '').split(' > '), s.title];
+}
+function relAppsBlock(list, policyName) {
+  if (!list.length) {
+    return S.editor ? `<div class="relapps empty"><span class="muted">この方針にひもづくアプリはまだありません。</span>
+      <button class="btn ghost sm" data-go="admin" data-anchor="links">管理画面で追加する</button></div>` : '';
+  }
+  return `<div class="relapps">
+    <div class="relhead">${IC(ICONS.chart, 18)}<b>この方針を実行するアプリ</b>
+      <span class="muted">${esc(policyName || '')}</span></div>
+    <div class="relgrid">
+      ${list.map(l => `<a class="relapp" href="${esc(appUrl(l))}" target="_blank" rel="noopener" data-relapp="${esc(l.app_file || l.url || '')}">
+        <span class="nm">${esc(appName(l))}</span>
+        <span class="ds">${esc(l.note || S.catalog?.[l.app_file]?.desc || '')}</span>
+        <span class="go">開く ↗</span></a>`).join('')}
+    </div></div>`;
+}
+function bindRelApps(scope, sectionId) {
+  scope.querySelectorAll('[data-relapp]').forEach(a => a.addEventListener('click', () => log('open_app', sectionId || null, a.dataset.relapp)));
 }
 
 function latestVer() { return S.updates[0]?.version || CFG.APP_VERSION; }
@@ -1349,6 +1429,7 @@ function viewTab(v) {
     <div class="eyebrow">章</div>
     <div class="sectitle"><h2>${esc(t ? t.title.trim() : '')}</h2>
       <span class="muted mono">${list.filter(s=>S.reads.has(s.id)).length}/${list.length} 既読</span></div>
+    ${relAppsBlock(linksFor([t?.title || '', ...list.filter(x => x.level === 1).map(x => x.title)]), t ? t.title.trim() : '')}
     ${list.length ? `<div class="seclist">
       ${list.map(s => `
         <button class="secrow lv${s.level} ${S.reads.has(s.id)?'read':''}" data-sec="${esc(s.id)}">
@@ -1359,6 +1440,7 @@ function viewTab(v) {
         </button>`).join('')}
     </div>` : emptyState(MSG_EMPTY, 'この章にはまだ内容がありません。')}`;
   wire(v);
+  bindRelApps(v, null);
 }
 
 /* ------------------------------------------------------------
@@ -1381,6 +1463,8 @@ async function viewSection(v) {
       </div>
     </div>
     <div class="readpane"><div class="article protect" id="art">${s.body_html || '<p class="muted">本文なし</p>'}</div></div>
+
+    ${relAppsBlock(linksFor(secTitles(s)), (String(s.path||'').split(' > ')[0] || s.title).trim())}
 
     <div class="card" style="margin-top:14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-left:4px solid var(--gold)">
       <img src="${IMG.face}" alt="" style="width:44px;height:44px;border-radius:50%">
@@ -1417,6 +1501,7 @@ async function viewSection(v) {
     </div>`;
 
   wire(v);
+  bindRelApps(v, s.id);
   hydrateImages(v);
   linkTerms($('#art'));
   $('#secai').onclick = () => openChat({ sec:s });
@@ -1965,6 +2050,12 @@ async function viewAdmin(v) {
       </table>
     </div>
 
+    <div class="card" id="links">
+      <div class="eyebrow">方針と関連アプリ</div>
+      <p class="muted" style="margin:0 0 12px">方針ごとに、実行に使うアプリをひもづけます。社員の画面では、その方針の章と本文に「この方針を実行するアプリ」として表示されます。方針名でひもづけるので、期が変わっても同じ名前の方針にはそのまま引き継がれます。</p>
+      <div id="linkadm"></div>
+    </div>
+
     <div class="card">
       <div class="eyebrow">手帳のページ番号</div>
       <p class="muted" style="margin:0 0 12px">紙の手帳の該当ページを入れておくと、訂正票に「手帳 P.○○」が出て社員が探しやすくなります。</p>
@@ -1994,6 +2085,67 @@ async function viewAdmin(v) {
 
   $('#publish').onclick = publishRelease;
   $('#savepages').onclick = savePages;
+  renderLinkAdmin();
+}
+
+/* 管理：方針 × 関連アプリ */
+function policyCandidates() {
+  const names = [];
+  const push = t => { const k = polKey(t); if (k && !names.some(n => polKey(n) === k)) names.push(String(t).trim()); };
+  S.tabs.forEach(t => { if (/方針|規程|規定|構想|経営目標|ルール/.test(t.title)) push(t.title); });
+  S.sections.filter(x => x.level === 1 && /方針|規程|規定|構想|経営目標/.test(x.title)).forEach(x => push(x.title));
+  (S.links || []).forEach(l => push(l.policy_key));
+  (S._extraPol || []).forEach(push);
+  return names;
+}
+function renderLinkAdmin() {
+  const box = $('#linkadm'); if (!box) return;
+  const cat = Object.entries(S.catalog || {}).sort((a, b) => a[1].name.localeCompare(b[1].name, 'ja'));
+  const opts = `<option value="">アプリを選ぶ…</option>` + cat.map(([f, a]) => `<option value="${esc(f)}">${esc(a.name)}</option>`).join('') + `<option value="__url">（URLを直接入れる）</option>`;
+  const cands = policyCandidates();
+  box.innerHTML = `<table class="adm linktbl">
+    <tr><th style="width:30%">方針</th><th>ひもづくアプリ</th><th style="width:300px">追加</th></tr>
+    ${cands.map((p, i) => {
+      const ls = (S.links || []).filter(l => polKey(l.policy_key) === polKey(p));
+      return `<tr>
+        <td><b>${esc(p)}</b>${ls.length ? '' : '<span class="muted" style="display:block;font-size:11px">未設定</span>'}</td>
+        <td>${ls.map(l => `<span class="lchip">${esc(appName(l))}<button title="外す" data-dellink="${l.id}">×</button></span>`).join('') || '<span class="muted">—</span>'}</td>
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+          <select class="lsel" data-i="${i}" style="flex:1;min-width:150px">${opts}</select>
+          <input class="lurl" data-i="${i}" placeholder="https://…" style="display:none;flex:1;min-width:150px">
+          <input class="lnote" data-i="${i}" placeholder="ひとこと（任意）" style="flex:1;min-width:120px">
+          <button class="btn ghost sm" data-addlink="${i}">追加</button></div></td>
+      </tr>`; }).join('')}
+  </table>
+  <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center">
+    <input id="newpol" placeholder="一覧にない方針名を追加（例：○○に関する方針）" style="flex:1;min-width:240px">
+    <button class="btn ghost sm" id="addpol">方針を一覧に追加</button>
+  </div>`;
+  box.querySelectorAll('.lsel').forEach(sel => sel.onchange = () => {
+    box.querySelector(`.lurl[data-i="${sel.dataset.i}"]`).style.display = sel.value === '__url' ? '' : 'none';
+  });
+  box.querySelectorAll('[data-addlink]').forEach(b => b.onclick = async () => {
+    const i = b.dataset.addlink, pol = cands[i];
+    const f = box.querySelector(`.lsel[data-i="${i}"]`).value;
+    const url = box.querySelector(`.lurl[data-i="${i}"]`).value.trim();
+    const note = box.querySelector(`.lnote[data-i="${i}"]`).value.trim();
+    if (!f || (f === '__url' && !/^https?:\/\//.test(url))) { toast('アプリを選ぶか、URLを入れてください'); return; }
+    const row = { policy_key: pol, app_file: f === '__url' ? null : f, url: f === '__url' ? url : null,
+      label: f === '__url' ? (note || url) : null, note: f === '__url' ? null : (note || null),
+      sort_order: (S.links || []).filter(l => polKey(l.policy_key) === polKey(pol)).length + 1,
+      created_by: S.me.email, updated_at: new Date().toISOString() };
+    try { const r = await sbPost('kk_policy_links', [row]); S.links.push(r[0] || row); renderLinkAdmin(); toast('追加しました'); }
+    catch { toast('追加できませんでした。通信を確認してください。'); }
+  });
+  box.querySelectorAll('[data-dellink]').forEach(b => b.onclick = async () => {
+    const id = +b.dataset.dellink;
+    try { await sb('kk_policy_links?id=eq.' + id, { method:'DELETE' }); S.links = S.links.filter(l => l.id !== id); renderLinkAdmin(); toast('外しました'); }
+    catch { toast('外せませんでした。通信を確認してください。'); }
+  });
+  $('#addpol').onclick = () => {
+    const v = $('#newpol').value.trim(); if (!v) return;
+    S._extraPol = (S._extraPol || []).concat(v); renderLinkAdmin();
+  };
 }
 
 async function publishRelease() {
@@ -2091,7 +2243,7 @@ async function runSync() {
 function wire(scope) {
   scope.querySelectorAll('[data-sec]').forEach(b => b.onclick = () => go('sec', b.dataset.sec));
   scope.querySelectorAll('[data-tab2]').forEach(b => b.onclick = () => go('tab', b.dataset.tab2));
-  scope.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  scope.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { go(b.dataset.go); if (b.dataset.anchor) setTimeout(() => document.getElementById(b.dataset.anchor)?.scrollIntoView({ behavior:'smooth' }), 400); });
 }
 
 function bindUI() {
