@@ -561,6 +561,14 @@ tr:hover .ec-pen{color:var(--gold)}
 #sheetOverlay.show{display:block}
 #allOverlay{display:none;position:fixed;inset:0;z-index:200;background:#566173;overflow:auto}
 #allOverlay.show{display:block}
+/* ご説明モード：設定画面をたたみ、資料だけを表示（2026.12.09） */
+#allOverlay.bar-min > .sheet-bar{display:none!important}
+#allOverlay.bar-min #allRoot{padding-top:22px}
+#allBarShow{display:none;position:fixed;right:18px;bottom:18px;z-index:260;font-size:12px;font-weight:800;padding:7px 13px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.35);background:rgba(13,35,64,.55);color:#f4e6c4;cursor:pointer;opacity:.45;transition:opacity .2s}
+#allBarShow:hover{opacity:1;background:#0d2340}
+#allOverlay.show.bar-min #allBarShow{display:block}
+@media print{#allBarShow{display:none!important}}
 #allOverlay .hint{margin-left:4px}
 .all-picks{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-left:6px}
 .all-picks .pick{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#dbe4ef;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:4px 11px;cursor:pointer;user-select:none;white-space:nowrap}
@@ -1646,9 +1654,11 @@ table.grid .lnk:hover{color:#0d4f9e}
     <button class="btn btn-line btn-sm" id="allAll" title="全てチェック">☑ 全選択</button>
     <span class="hint" id="allHint" style="font-size:12px;color:#9fb0c4"></span>
     <span class="sp"></span>
+    <button class="btn btn-line btn-sm" id="allBarHide" title="お客様へのご説明中に、上の設定画面をたたんで資料だけを表示します（資料は閉じません）">▲ 設定をたたむ</button>
     <button class="btn btn-gold btn-sm" id="allPrint">🖨 まとめて印刷 / PDF保存</button>
     <button class="btn btn-line btn-sm" id="allClose">閉じる</button>
   </div>
+  <button type="button" id="allBarShow" title="設定画面を再表示（資料はそのまま）">⚙ 設定を表示</button>
   <div id="allRoot"></div>
 </div>
 
@@ -6661,6 +6671,7 @@ function openAllSheets(deal,mode,audSel){
   const bn=$('#allNone'); if(bn)bn.onclick=()=>setAll(false);
   const ba=$('#allAll');  if(ba)ba.onclick=()=>setAll(true);
   renderAllSheets();
+  $('#allOverlay').classList.remove('bar-min');
   $('#allOverlay').classList.add('show'); document.body.style.overflow='hidden';
 }
 let allCurDeal=null;
@@ -7257,9 +7268,12 @@ function closeAll(){ $('#allOverlay').classList.remove('show'); $('#allRoot').in
    ▼更新のしかた：APP_VERSION を上げて、CHANGELOG の先頭に1行足すだけ。
      ヘッダーのバージョン表示・更新履歴・「新着」印はすべて自動で反映されます。
    ======================================================== */
-const APP_VERSION = '2026.12.04c';
+const APP_VERSION = '2026.12.09';
 
 const CHANGELOG = [
+  ['2026.12.09', [
+    '<b>リフォート提案（一括）・役員会説明パックの出力画面に「▲ 設定をたたむ」ボタンを追加しました。</b>お客様へのご説明中に、上の設定画面（シナリオ・工程・ページ選択など）を隠して資料だけを大きく表示できます。資料は閉じません。右下の「⚙ 設定を表示」で元に戻ります',
+  ]],
   ['2026.12.04c', [
     '役員会説明パック：要約ページの「ご判断事項」の文章を、出力画面上の入力欄で営業担当が自由に書き換えられるようにしました（案件ごとに保存。「初期文に戻す」ボタンあり）',
     '「05 リスクと対策」の工事中の停止の注記を「※天候、使用前自己確認の受理等により変動します」に変更',
@@ -7819,6 +7833,9 @@ $('#shPrint').onclick=()=>{applyPageSize('#printRoot');fitSheetsForPrint();windo
 $('#riskClose').onclick=closeRisk;
 $('#riskPrint').onclick=()=>{try{const w=$('#riskFrame').contentWindow;w.focus();w.print();}catch(e){window.print();}};
 $('#allClose').onclick=closeAll;
+/* 設定をたたむ／表示：資料（#allRoot）はそのまま、上の設定画面だけを出し入れする */
+$('#allBarHide').onclick=()=>{ $('#allOverlay').classList.add('bar-min'); };
+$('#allBarShow').onclick=()=>{ $('#allOverlay').classList.remove('bar-min'); };
 function allFileName(deal){
   const I=(deal&&deal.inputs)||{};
   const cust=String(I.customer||'').replace(/\s*様\s*$/,'').trim();
