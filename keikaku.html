@@ -899,6 +899,7 @@ textarea.ruled{width:100%;border:1px solid #8C98AA;border-radius:2px;padding:0 1
     <div id="tabs"></div>
     <div class="railsep"></div>
     <button class="navlink" data-go="corr" id="nav-corr"></button>
+    <button class="navlink" data-go="rules" id="nav-rules" style="display:none"></button>
     <button class="navlink" data-go="yougo" id="nav-yougo"></button>
     <button class="navlink" data-go="notes" id="nav-notes"></button>
     <button class="navlink" data-go="learn" id="nav-learn"></button>
@@ -961,7 +962,7 @@ const CFG = {
   SUPABASE_KEY : 'sb_publishable_yAUGrTJjqg56S16D7BI2oQ_pbt1olLa',
   BUCKET       : 'keikaku',
   APP_ID       : 'keikaku',
-  APP_VERSION  : '2.8',
+  APP_VERSION  : '2.9',
   // 紙面表示：印刷用の経営計画書PDF（Supabase Storage の keikaku バケット内）
   PAPER_PDF    : 'paper/19.pdf',
   // 経営コンパスAI：共通のAI中継（APIキーはEdge Function側。HTMLには書かない）
@@ -974,7 +975,8 @@ const CFG = {
   // 原本（Googleドキュメント）。社長・総務にだけ「原本を開く」を出す
   DOC_URLS     : {
     keikaku: 'https://docs.google.com/document/d/1ZGkJrfdRgC5E4SbL6MCULd2ItO3IgalbH3BdPIgDfLg/edit',  // 第19期 経営計画書（原本）
-    yougo:   'https://docs.google.com/document/d/1RqFjuta6Vfxar-HkmTUNnu7-3vUz42u0Fj4_ayAbjCc/edit'
+    yougo:   'https://docs.google.com/document/d/1RqFjuta6Vfxar-HkmTUNnu7-3vUz42u0Fj4_ayAbjCc/edit',
+    rules:   'https://docs.google.com/document/d/1VaW0NzpsA-2A9Q7if2ioHhPCdwO0uf5gODcqjzMZ9us/edit'   // 全社ルール（18期経営計画書の「全社ルール」タブ）
   },
   // 編集権限（社長・総務のみ）
   EDITORS      : ['marubayashi@earthcom-eco.jp'],
@@ -1148,7 +1150,10 @@ async function loadAll() {
   const src = r => r.source || 'keikaku';
   S.tabs     = tabs.filter(t => src(t) === 'keikaku');
   addPaperOnlyTabs();
-  S.sections = secs.filter(x => src(x) === 'keikaku');
+  // 全社ルール：別の原本から同期。目次の最後に置き、左メニューにも専用の入口を出す
+  S.ruleTabs = tabs.filter(t => src(t) === 'rules');
+  S.tabs     = S.tabs.concat(S.ruleTabs);
+  S.sections = secs.filter(x => src(x) === 'keikaku' || src(x) === 'rules');
 
   // 用語集：レベル3の見出しが1語。親（あ・い・う…）でまとめる。
   const yogo = secs.filter(x => src(x) === 'yougo');
@@ -1361,12 +1366,14 @@ function updateCorrBadge() {
 }
 
 function renderRail() {
-  $('#tabs').innerHTML = S.tabs.map(t =>
+  $('#tabs').innerHTML = S.tabs.filter(t => t.source !== 'rules').map(t =>
     `<button class="tab" data-tab="${esc(t.id)}">${chapIcon(t.title)}<span>${esc(t.title.trim())}</span></button>`).join('');
   const nav = (id, icon, label, extra='') => { const b = $('#' + id); if (b) b.innerHTML = `${IC(ICONS[icon])}<span class="l">${label}</span>${extra}`; };
   nav('nav-home',  'home', 'ダッシュボード');
   nav('nav-corr',  'bell', '訂正票', '<span class="n" id="corrn" style="display:none">0</span>');
   nav('nav-yougo', 'book', 'アースコム用語集');
+  nav('nav-rules', 'book', '全社ルール');
+  const rb = $('#nav-rules'); if (rb) rb.style.display = (S.ruleTabs || []).length ? '' : 'none';
   nav('nav-notes', 'memo', '自分のメモ');
   nav('nav-learn', 'bulb', '学習の記録');
   nav('nav-manual','help', '使い方', '<span class="n" id="manualn" style="display:none">新</span>');
@@ -1382,6 +1389,7 @@ function route() {
   const curTab = S.route.name === 'tab' ? S.route.arg : S.route.name === 'sec' ? S.byId[S.route.arg]?.tab_id : null;
   $$('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === curTab));
   $$('#rail .navlink').forEach(b => b.classList.toggle('on', b.dataset.go === S.route.name || (/^assess(Ws|Plan|Next)$/.test(S.route.name) && b.dataset.go === 'assess')));
+  if (curTab && (S.ruleTabs || []).some(t => t.id === curTab)) $('#nav-rules')?.classList.add('on');
   if (S.route.name !== 'home') clearInterval(nobuTimer);
   const v = $('#view');
   ({
@@ -1391,6 +1399,7 @@ function route() {
     corr : viewCorrections,
     notes: viewNotes,
     yougo: viewGlossary,
+    rules: viewRules,
     learn: viewLearn,
     manual: viewManual,
     admin: viewAdmin,
@@ -1406,7 +1415,7 @@ function route() {
    ホーム
    ------------------------------------------------------------ */
 function todaysPolicy() {
-  const pool = S.sections.filter(s => s.level <= 2 && (s.body_text || '').length > 60);
+  const pool = S.sections.filter(s => s.source !== 'rules' && s.level <= 2 && (s.body_text || '').length > 60);
   if (!pool.length) return null;
   const d = new Date();
   const seed = d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate();
@@ -1535,6 +1544,13 @@ function kpi(icon, label, val, unit, pct, cls, hint) {
 /* ------------------------------------------------------------
    章 → 見出し一覧
    ------------------------------------------------------------ */
+/** 全社ルール：同期した「全社ルール」タブを開く（未同期なら原本へのリンクを出す） */
+function viewRules(v) {
+  const t = (S.ruleTabs || [])[0];
+  if (t) { S.route = { name: 'tab', arg: t.id }; return route(); }
+  v.innerHTML = `<div class="eyebrow">全社ルール</div><div class="sectitle"><h2>全社ルール</h2></div>
+    <p class="muted">まだ同期されていません。しばらくしてから開き直してください。</p>`;
+}
 function viewTab(v) {
   const t = S.tabs.find(x => x.id === S.route.arg);
   if (t?.paper) return viewPaperTab(v, t);
