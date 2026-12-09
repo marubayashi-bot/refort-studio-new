@@ -105,6 +105,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 /* 閲覧のみ */
 .ro-badge{display:none;align-items:center;gap:6px;background:var(--slate-l);color:var(--slate);font-size:13.5px;font-weight:700;padding:9px 14px;border-radius:999px;white-space:nowrap}
 body.ro .ro-badge{display:inline-flex}
+.ro-badge svg{color:var(--green)}
 body.ro #newCycleBtn{display:none}
 .ev:disabled{cursor:default}
 .ev:disabled:not(.on){opacity:.35}
@@ -231,6 +232,27 @@ body.ro #newCycleBtn{display:none}
 .hw{margin-top:18px}
 .hw .lbl{font-size:13px;font-weight:700;color:var(--ink2);margin:12px 0 6px}
 .hw .lbl:first-of-type{margin-top:0}
+.hw-sec+.hw-sec{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+.ba-col{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}
+.ba-col.before{border-top:3px solid var(--amber)}
+.ba-col.after{border-top:3px solid var(--green-b)}
+.ba-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.ba-hint{font-size:12px;color:var(--ink3)}
+.ba-tag{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:5px;white-space:nowrap}
+.ba-tag.before{background:var(--amber-l);color:var(--amber-d)}
+.ba-tag.after{background:var(--green-l);color:var(--green-d)}
+.ba-grid{display:flex;flex-wrap:wrap;gap:8px}
+.ba-grid .thumb{width:84px;height:84px}
+.ba-add{width:84px;height:84px;border:1.5px dashed #c3ccd5;border-radius:8px;color:var(--ink2);font-size:11.5px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.ba-add:hover{border-color:var(--green);color:var(--green-d)}
+.ba-add.busy{opacity:.45;pointer-events:none}
+.ba-empty{font-size:12.5px;color:var(--ink3);padding:6px 0}
+.ba-mini{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.ba-mini .sphotos{margin-top:4px}
+.ba-none{font-size:12px;color:var(--ink3)}
+.pcell .cap .ba-tag{font-size:10.5px;padding:1px 6px}
+@media(max-width:560px){.ba{grid-template-columns:1fr}.ba-grid .thumb,.ba-add{width:76px;height:76px}}
 .hw textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:11px 12px;font-size:14.5px;min-height:72px;resize:vertical;background:#fafbfc}
 
 /* サマリー */
@@ -265,7 +287,7 @@ body.ro #newCycleBtn{display:none}
 .act-item .t{font-size:14px;font-weight:500}
 .act-item .m{font-size:13px;color:var(--ink2);margin-top:3px;white-space:pre-wrap}
 .act-item .pt{margin-left:auto;font-size:13.5px;font-weight:700;color:var(--red);white-space:nowrap;font-variant-numeric:tabular-nums}
-.hw-box{background:var(--bg);border-radius:8px;padding:10px 12px;font-size:13.5px;margin-top:6px;white-space:pre-wrap}
+.hw-box{background:var(--bg);border-radius:8px;padding:10px 12px;font-size:13.5px;margin-top:6px}
 .hw-box b{display:block;font-size:12px;color:var(--ink2);margin-bottom:2px}
 
 /* 写真管理 */
@@ -481,7 +503,7 @@ create policy "kankyo photo delete" on storage.objects
         <h1 id="pageTitle">環境整備点検</h1>
         <p id="pageSub">職場の環境を整え、仕事の質と安全性を高めます。</p>
       </div>
-      <div class="ro-badge" title="点検結果の入力は係長以上の方のみ行えます"><svg class="i" style="width:16px;height:16px"><use href="#i-lock"/></svg>閲覧のみ</div>
+      <div class="ro-badge" title="◯✕の点検・コメント・写真は入力できます。項目の編集と宿題の文面は課長以上の方が行います"><svg class="i" style="width:16px;height:16px"><use href="#i-check"/></svg>点検入力モード</div>
       <div class="cycle-sel"><select id="cycleSelect" aria-label="サイクル"></select></div>
       <button class="btn-g" id="newCycleBtn"><svg class="i" style="width:18px;height:18px;stroke-width:2.4"><use href="#i-plus"/></svg>新規サイクル</button>
     </div>
@@ -778,7 +800,9 @@ let photoTargetItemNo = null;
 let pending = 0;
 /* 入力できるのは係長以上（権限管理画面で 管理者／マネージャー のロール）。それ以外は閲覧のみ */
 const EDIT_ROLES = ['admin','manager'];
-let canEdit = false;          // 未保存の部署数（保存前にページを閉じないよう警告）
+let canEdit = false;     // 項目編集・宿題の文面・点検日・新規サイクル（課長以上＝マネージャー以上）
+let canInspect = false;  // ◯✕・コメント・写真（全社員）
+let myId = null;          // 未保存の部署数（保存前にページを閉じないよう警告）
 const openMemos = new Set();
 
 const $ = id => document.getElementById(id);
@@ -834,7 +858,7 @@ document.addEventListener('click', ()=> $('userMenu').classList.remove('open'));
 const ROLE_JA = {admin:'管理者',manager:'マネージャー',sales:'営業',field:'現場',viewer:'閲覧のみ'};
 
 async function boot(){
-  /* ===== 認証ゲート：会社のGoogleアカウントでログインした全員が閲覧可（未承認＝viewer も含む）。入力は EDIT_ROLES のみ ===== */
+  /* ===== 認証ゲート：会社のGoogleアカウントでログインした全員が閲覧・◯✕の点検可。項目編集・宿題の文面は EDIT_ROLES のみ ===== */
   const me = await EC.guard({ allow:['admin','manager','sales','field','viewer'] });
   const u = me || EC.me || {};
   const nm = u.full_name || (u.email||'').split('@')[0] || '';
@@ -843,6 +867,8 @@ async function boot(){
   $('userAv').textContent = (nm||'?').slice(0,1);
   $('userBox').classList.remove('hidden');
   canEdit = EDIT_ROLES.includes(u.role);
+  canInspect = !!u.role;          // ログインできた有効な社員は全員 ◯✕ の点検ができる
+  myId = u.id || null;
   document.body.classList.toggle('ro', !canEdit);
 
   // テーブル存在チェック
@@ -886,15 +912,17 @@ $('createCycleGo').onclick = async ()=>{
   if(!name){alert('サイクル名を入力してください');return;}
   if(cycles.some(c=>c.cycle===name)){alert('同名のサイクルが既に存在します');return;}
   $('createCycleGo').textContent='作成中…';
-  let prevHw = {};
+  let prevHw = {}, prevPh = {};
   if(cycles.length){
-    const {data} = await sb.from(TABLE).select('department,homework').eq('cycle',cycles[0].cycle);
-    (data||[]).forEach(r=>prevHw[r.department]=r.homework||'');
+    const {data} = await sb.from(TABLE).select('department,homework,hw_photos').eq('cycle',cycles[0].cycle);
+    (data||[]).forEach(r=>{ prevHw[r.department]=r.homework||''; prevPh[r.department]=r.hw_photos||{before:[],after:[]}; });
   }
   const inserts = DEPT_TEMPLATES.map((d,i)=>({
     cycle:name, inspection_date:date, department:d.name, sort_order:i,
     items: d.items.map(it=>({...it, eval:null, memo:'', photos:[]})),
-    homework:'', prev_homework: prevHw[d.name]||''
+    homework:'', prev_homework: prevHw[d.name]||'',
+    hw_photos:{before:[],after:[]},
+    prev_hw_photos: prevPh[d.name]||{before:[],after:[]}   // 前回宿題のビフォー写真を引き継ぎ、今回アフターを撮る
   }));
   const {error} = await sb.from(TABLE).insert(inserts);
   $('createCycleGo').textContent='作成する';
@@ -998,7 +1026,7 @@ $('deptDate').onchange = e=>{ if(!canEdit) return; const row=curRow(); if(!row)r
 
 function renderCounts(){
   let lost=0, ph=0;
-  rows.forEach(r=>{ lost+=deptStats(r).lost.length; (r.items||[]).forEach(i=>ph+=(i.photos||[]).length); });
+  rows.forEach(r=>{ lost+=deptStats(r).lost.length; (r.items||[]).forEach(i=>ph+=(i.photos||[]).length); ['hw','prev'].forEach(w=>{ const p=hwPh(r,w); ph+=p.before.length+p.after.length; }); });
   $('cntAct').textContent=lost; $('cntPh').textContent=ph;
 }
 
@@ -1030,16 +1058,22 @@ function renderDept(){
   html += `
   <div class="card hw">
     <h2>社長の宿題</h2>
-    <div class="lbl">前回の宿題（確認用）</div>
-    <textarea onchange="setHw('prev_homework',this.value)" placeholder="${canEdit?'前回サイクルの宿題':'未入力'}" ${canEdit?'':'readonly'}>${esc(row.prev_homework||'')}</textarea>
-    <div class="lbl">今回の社長の宿題</div>
-    <textarea onchange="setHw('homework',this.value)" placeholder="${canEdit?'例：ホワイトボードの汚れ除去 ／ キャンペーングラフの修正':'未入力'}" ${canEdit?'':'readonly'}>${esc(row.homework||'')}</textarea>
+    <div class="hw-sec">
+      <div class="lbl">前回の宿題（今回の点検で改善を確認）</div>
+      <textarea onchange="setHw('prev_homework',this.value)" placeholder="${canEdit?'前回サイクルの宿題':'未入力'}" ${canEdit?'':'readonly'}>${esc(row.prev_homework||'')}</textarea>
+      ${baHtml(row,'prev')}
+    </div>
+    <div class="hw-sec">
+      <div class="lbl">今回の社長の宿題</div>
+      <textarea onchange="setHw('homework',this.value)" placeholder="${canEdit?'例：ホワイトボードの汚れ除去 ／ キャンペーングラフの修正':'未入力'}" ${canEdit?'':'readonly'}>${esc(row.homework||'')}</textarea>
+      ${baHtml(row,'hw')}
+    </div>
   </div>`;
   $('panel').innerHTML = html;
 }
 
 function itemHtml(it){
-  const DIS = canEdit?'':'disabled';
+  const DIS = canInspect?'':'disabled';
   const sc=itemScore(it), stc=itemState(it);
   let evals;
   if(it.type==='grade'){
@@ -1052,9 +1086,9 @@ function itemHtml(it){
   const nPh=(it.photos||[]).length;
   const photos = nPh? `<div class="thumbs">${it.photos.map((p,pi)=>`
       <div class="thumb"><img src="${esc(p.url)}" loading="lazy" alt="" onclick="showLightbox('${jsq(p.url)}')">
-      ${canEdit?`<button class="del" onclick="delPhoto(${it.no},${pi})" aria-label="写真を削除">×</button>`:''}</div>`).join('')}</div>`:'';
-  const memoOpen = canEdit ? (openMemos.has(it.no) || !!it.memo) : !!it.memo;
-  const memo = memoOpen? `<div class="memo"><textarea placeholder="失点理由・指摘内容など" onchange="setMemo(${it.no},this.value)" ${canEdit?'':'readonly'}>${esc(it.memo||'')}</textarea></div>`:'';
+      ${canDel(p)?`<button class="del" onclick="delPhoto(${it.no},${pi})" aria-label="写真を削除">×</button>`:''}</div>`).join('')}</div>`:'';
+  const memoOpen = canInspect ? (openMemos.has(it.no) || !!it.memo) : !!it.memo;
+  const memo = memoOpen? `<div class="memo"><textarea placeholder="失点理由・指摘内容など" onchange="setMemo(${it.no},this.value)" ${canInspect?'':'readonly'}>${esc(it.memo||'')}</textarea></div>`:'';
   const editBlock = editMode?`
     <div class="item-edit">
       <textarea onchange="editItem(${it.no},'text',this.value)">${esc(it.text)}</textarea>
@@ -1081,7 +1115,7 @@ function itemHtml(it){
       </div>
       <div class="isc ${stc}">${sc===null?(it.eval==='na'?'対象外':'–'):sc+'点'}</div>
       <div class="evals">${evals}</div>
-      <div class="iacts${canEdit?'':' hidden'}">
+      <div class="iacts${canInspect?'':' hidden'}">
         <button class="ia ${nPh?'has':''}" id="pAdd${it.no}" onclick="addPhoto(${it.no})">${ico('cam')}<span>写真${nPh?' '+nPh:''}</span></button>
         <button class="ia ${it.memo?'has':''}" onclick="toggleMemo(${it.no})">${ico('cmt')}<span>コメント</span></button>
       </div>
@@ -1092,6 +1126,28 @@ function itemHtml(it){
 }
 
 /* ================= サマリー ================= */
+/* ================= 宿題のビフォーアフター ================= */
+function hwPh(row, which){ const o=row[which==='hw'?'hw_photos':'prev_hw_photos']||{}; return {before:o.before||[], after:o.after||[]}; }
+function baHtml(row, which){
+  const ph=hwPh(row,which);
+  const col=(kind,label,hint)=>`
+    <div class="ba-col ${kind}">
+      <div class="ba-h"><span class="ba-tag ${kind}">${label}</span><span class="ba-hint">${hint}</span></div>
+      <div class="ba-grid">
+        ${ph[kind].map((p,pi)=>`<div class="thumb"><img src="${esc(p.url)}" loading="lazy" alt="${label}" onclick="showLightbox('${jsq(p.url)}')">${canDel(p)?`<button class="del" onclick="delHwPhoto('${which}','${kind}',${pi})" aria-label="写真を削除">×</button>`:''}</div>`).join('')}
+        ${canInspect?`<button class="ba-add" id="hwAdd-${which}-${kind}" onclick="addHwPhoto('${which}','${kind}')">${ico('cam')}<span>撮影・追加</span></button>`:''}
+        ${!canInspect && !ph[kind].length?'<div class="ba-empty">写真なし</div>':''}
+      </div>
+    </div>`;
+  return `<div class="ba">${col('before','ビフォー','指摘時の状態')}${col('after','アフター','改善後の状態')}</div>`;
+}
+/* 一覧・改善アクション用の小さなビフォーアフター */
+function baMini(r, which){
+  const ph=hwPh(r,which); if(!ph.before.length && !ph.after.length) return '';
+  const im=(arr)=>arr.length? arr.slice(0,4).map(p=>`<img src="${esc(p.url)}" loading="lazy" alt="" onclick="showLightbox('${jsq(p.url)}')">`).join('') : '<span class="ba-none">未撮影</span>';
+  return `<div class="ba-mini"><div><span class="ba-tag before">ビフォー</span><div class="sphotos">${im(ph.before)}</div></div><div><span class="ba-tag after">アフター</span><div class="sphotos">${im(ph.after)}</div></div></div>`;
+}
+
 function summaryHtml(full){
   const a=allStats();
   const rowsHtml = rows.map(r=>{
@@ -1099,7 +1155,8 @@ function summaryHtml(full){
     const lostHtml = st.answered===0 ? '<div class="note">未点検</div>'
       : st.lost.length ? `<div class="lost">失点 ${st.lost.length}項目：${st.lost.map(it=>esc(`No${it.no} ${shortTxt(it.text,26)}（${itemScore(it)}/${it.pts}）`)).join(' ／ ')}</div>`
       : (st.answered===st.total? '<div class="note" style="color:var(--green-d);font-weight:700">満点</div>' : '<div class="note">失点なし（入力途中）</div>');
-    const hwHtml = r.homework ? `<div class="note"><b>宿題：</b>${esc(r.homework)}</div>` : '';
+    const hwHtml = (r.prev_homework ? `<div class="note"><b>前回の宿題：</b>${esc(r.prev_homework)}</div>${full?baMini(r,'prev'):''}` : '')
+                 + (r.homework ? `<div class="note"><b>今回の宿題：</b>${esc(r.homework)}</div>${full?baMini(r,'hw'):''}` : '');
     const allPhotos = (r.items||[]).flatMap(i=>i.photos||[]);
     const photosHtml = full && allPhotos.length? `<div class="sphotos">${allPhotos.slice(0,14).map(p=>`<img src="${esc(p.url)}" loading="lazy" alt="" onclick="showLightbox('${jsq(p.url)}')">`).join('')}</div>`:'';
     return `
@@ -1130,7 +1187,8 @@ function renderActions(){
   const html = rows.map(r=>{
     const st=deptStats(r);
     total+=st.lost.length;
-    if(!st.lost.length && !r.homework && !r.prev_homework) return '';
+    const hasBA = ['hw','prev'].some(w=>{ const p=hwPh(r,w); return p.before.length||p.after.length; });
+    if(!st.lost.length && !r.homework && !r.prev_homework && !hasBA) return '';
     const items = st.lost.map(it=>`
       <div class="act-item ${itemState(it)}">
         <div class="ino">${it.no}</div>
@@ -1146,8 +1204,8 @@ function renderActions(){
       <h2>${esc(r.department)}<span style="font-size:13px;font-weight:500;color:var(--ink2)">失点 ${st.lost.length}項目</span>
         <button class="lk" onclick="selDept('${jsq(r.department)}')">点検を開く${ico('chev','width:15px;height:15px')}</button></h2>
       ${items || '<div class="note">失点項目はありません</div>'}
-      ${r.homework?`<div class="hw-box"><b>今回の社長の宿題</b>${esc(r.homework)}</div>`:''}
-      ${r.prev_homework?`<div class="hw-box"><b>前回の宿題</b>${esc(r.prev_homework)}</div>`:''}
+      ${r.prev_homework||hwPh(r,'prev').before.length||hwPh(r,'prev').after.length?`<div class="hw-box"><b>前回の宿題</b>${esc(r.prev_homework||'')}${baMini(r,'prev')}</div>`:''}
+      ${r.homework||hwPh(r,'hw').before.length||hwPh(r,'hw').after.length?`<div class="hw-box"><b>今回の社長の宿題</b>${esc(r.homework||'')}${baMini(r,'hw')}</div>`:''}
     </div>`;
   }).join('');
   $('vActions').innerHTML = html.trim() ? html : `<div class="card empty"><b>改善アクションはありません</b>失点項目や社長の宿題が入力されるとここに表示されます。</div>`;
@@ -1156,10 +1214,13 @@ function renderActions(){
 /* ================= 写真管理 ================= */
 function renderPhotos(){
   const list=[];
-  rows.forEach(r=>(r.items||[]).forEach(it=>(it.photos||[]).forEach(p=>list.push({r,it,p}))));
-  $('vPhotos').innerHTML = list.length ? `<div class="pgrid">${list.map(({r,it,p})=>`
+  rows.forEach(r=>{
+    ['prev','hw'].forEach(w=>{ const ph=hwPh(r,w); ['before','after'].forEach(k=>ph[k].forEach(p=>list.push({r,p,cap:`${w==='hw'?'今回の宿題':'前回の宿題'}・${k==='before'?'ビフォー':'アフター'}`,tag:k}))); });
+    (r.items||[]).forEach(it=>(it.photos||[]).forEach(p=>list.push({r,p,cap:`No${it.no} ${shortTxt(it.text,22)}`})));
+  });
+  $('vPhotos').innerHTML = list.length ? `<div class="pgrid">${list.map(({r,p,cap,tag})=>`
     <button class="pcell" onclick="showLightbox('${jsq(p.url)}')"><img src="${esc(p.url)}" loading="lazy" alt="">
-      <div class="cap"><b>${esc(r.department)}</b>No${it.no} ${esc(shortTxt(it.text,22))}</div></button>`).join('')}</div>`
+      <div class="cap"><b>${esc(r.department)}</b>${tag?`<span class="ba-tag ${tag}">${tag==='before'?'ビフォー':'アフター'}</span> `:''}${esc(cap)}</div></button>`).join('')}</div>`
     : `<div class="card empty"><b>写真はまだありません</b>点検入力の各項目にある「写真」から追加できます。</div>`;
 }
 
@@ -1167,14 +1228,14 @@ function renderPhotos(){
 function curRow(){ return rows.find(r=>r.department===curDept); }
 function renderLocal(){ renderDept(); renderChips(); renderKpis(); renderRates(); renderCounts(); }
 window.setEval = (no,val)=>{
-  if(!canEdit) return;
+  if(!canInspect) return;
   const row=curRow(); const it=row.items.find(i=>i.no===no); if(!it)return;
   it.eval = (it.eval===val)? null : val;
   if((val==='x'||val==='B'||val==='C') && it.eval===val) openMemos.add(no);  // 失点時はコメント欄を開く
   renderLocal();
-  patchItem(row, no, {eval: it.eval});
+  patchInspect(row, no, {eval: it.eval});
 };
-window.setMemo = (no,val)=>{ if(!canEdit) return; const row=curRow(); const it=row.items.find(i=>i.no===no); if(it){ it.memo=val; patchItem(row, no, {memo: val}); } };
+window.setMemo = (no,val)=>{ if(!canInspect) return; const row=curRow(); const it=row.items.find(i=>i.no===no); if(it){ it.memo=val; patchInspect(row, no, {memo: val}); } };
 window.toggleMemo = no=>{
   const row=curRow(); const it=row.items.find(i=>i.no===no);
   if(openMemos.has(no) && !(it&&it.memo)) openMemos.delete(no); else openMemos.add(no);
@@ -1212,11 +1273,16 @@ window.addItem = ()=>{
 window.showLightbox = url=>{ $('lightboxImg').src=url; $('lightbox').style.display='flex'; };
 
 /* ================= 写真 ================= */
-window.addPhoto = no=>{ if(!canEdit) return; photoTargetItemNo=no; $('photoInput').value=''; $('photoInput').click(); };
+let photoTarget = null;   // {type:'item', no} または {type:'hw', which:'hw'|'prev', kind:'before'|'after'}
+window.addPhoto = no=>{ if(!canInspect) return; photoTarget={type:'item',no}; photoTargetItemNo=no; $('photoInput').value=''; $('photoInput').click(); };
+window.addHwPhoto = (which,kind)=>{ if(!canInspect) return; photoTarget={type:'hw',which,kind}; $('photoInput').value=''; $('photoInput').click(); };
 $('photoInput').addEventListener('change', async e=>{
   const files=[...e.target.files]; if(!files.length)return;
-  const row=curRow(); const it=row.items.find(i=>i.no===photoTargetItemNo); if(!it)return;
-  const btn=$('pAdd'+photoTargetItemNo); if(btn)btn.classList.add('busy');
+  const row=curRow(); if(!row) return;
+  const tg=photoTarget||{type:'item',no:photoTargetItemNo};
+  if(tg.type==='hw'){ return uploadHwPhotos(row, tg, files); }
+  const it=row.items.find(i=>i.no===tg.no); if(!it)return;
+  const btn=$('pAdd'+tg.no); if(btn)btn.classList.add('busy');
   showSave('写真アップロード中…',false);
   try{
     for(const f of files){
@@ -1233,11 +1299,43 @@ $('photoInput').addEventListener('change', async e=>{
   }
   if(btn)btn.classList.remove('busy');
 });
+async function uploadHwPhotos(row, tg, files){
+  const btn=$(`hwAdd-${tg.which}-${tg.kind}`); if(btn)btn.classList.add('busy');
+  showSave('写真アップロード中…',false);
+  try{
+    for(const f of files){
+      const blob = await compressImage(f);
+      const path = `${slug(curCycle)}/${slug(curDept)}/hw_${tg.which}_${tg.kind}_${Date.now()}_${Math.random().toString(36).slice(2,7)}.jpg`;
+      const {error} = await sb.storage.from(BUCKET).upload(path, blob, {contentType:'image/jpeg'});
+      if(error) throw error;
+      const {data} = sb.storage.from(BUCKET).getPublicUrl(path);
+      await rpcRow(row, 'kankyo_hw_add_photo', {p_id:row.id, p_which:tg.which, p_kind:tg.kind, p_photo:{url:data.publicUrl, path}});
+    }
+  }catch(err){
+    showSave('写真の保存に失敗：'+err.message, false, true);
+    setTimeout(hideSave, 4000);
+  }
+  if(btn)btn.classList.remove('busy');
+}
+window.delHwPhoto = async (which,kind,pi)=>{
+  if(!canInspect) return;
+  const row=curRow(); if(!row) return;
+  const col = which==='hw' ? 'hw_photos' : 'prev_hw_photos';
+  const list = ((row[col]||{})[kind])||[];
+  const p = list[pi]; if(!p || !canDel(p)) return;
+  if(!confirm('この写真を削除しますか？'))return;
+  list.splice(pi,1); renderDept(); renderCounts();
+  if(p.path){
+    await rpcRow(row, 'kankyo_hw_del_photo', {p_id:row.id, p_which:which, p_kind:kind, p_path:p.path});
+    sb.storage.from(BUCKET).remove([p.path]);
+  }
+};
 window.delPhoto = async (no,pi)=>{
-  if(!canEdit) return;
+  if(!canInspect) return;
   if(!confirm('この写真を削除しますか？'))return;
   const row=curRow(); const it=row.items.find(i=>i.no===no); if(!it)return;
   const p=it.photos[pi];
+  if(!canDel(p)) return;
   it.photos.splice(pi,1);
   renderDept(); renderCounts();
   if(p&&p.path){
@@ -1291,7 +1389,10 @@ function rpcRow(row, fn, args){
     if(r) applyServerRow(r, true);
   });
 }
-function patchItem(row, no, patch){ return rpcRow(row, 'kankyo_patch_item', {p_id:row.id, p_no:no, p_patch:patch}); }
+function patchItem(row, no, patch){ return rpcRow(row, 'kankyo_patch_item', {p_id:row.id, p_no:no, p_patch:patch}); }      // 項目編集（課長以上）
+function patchInspect(row, no, patch){ return rpcRow(row, 'kankyo_patch_inspect', {p_id:row.id, p_no:no, p_patch:patch}); } // ◯✕・コメント（全社員）
+/* 写真を消せるのは課長以上か、撮影した本人 */
+function canDel(p){ return canEdit || (!!myId && p && p.by===myId); }
 function saveCols(row, cols){
   return enqueue(row, async ()=>{
     const {data,error} = await sb.from(TABLE).update({...cols, updated_at:new Date().toISOString()}).eq('id',row.id).select().single();
