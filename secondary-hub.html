@@ -7,6 +7,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./ec-auth.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
 <style>
 :root{--ink:#1d2a33;--sub:#5b6b76;--line:#dfe5ea;--bg:#f5f7f9;--card:#fff;--brand:#0f6e4f;--brand2:#e7f4ee;--warn:#b26a00;--warnbg:#fff4e0;--bad:#b3261e;--badbg:#fdecea;--ok:#1b7f3b;--okbg:#e6f4ea;--blue:#1d5fa8;--bluebg:#e8f0fb}
@@ -77,6 +79,10 @@ pre.copy{white-space:pre-wrap;background:#f6f8f9;border:1px solid var(--line);bo
 .reason li{margin:2px 0}
 .small{font-size:12px}
 .right{margin-left:auto}
+.map{height:380px;border-radius:10px;border:1px solid var(--line);margin-top:8px}
+.map.big{height:520px}
+.map.pick{cursor:crosshair}
+a.btn{text-decoration:none;display:inline-block}
 @media (max-width:700px){main{padding:10px}th,td{padding:5px}}
 </style>
 </head>
@@ -86,6 +92,7 @@ pre.copy{white-space:pre-wrap;background:#f6f8f9;border:1px solid var(--line);bo
   <nav id="nav">
     <button data-v="list" class="on">物件一覧</button>
     <button data-v="intake">取り込み</button>
+    <button data-v="map">地図</button>
     <button data-v="stock">販売ストック</button>
     <button data-v="own">自社保有の進捗</button>
     <button data-v="settings">判断基準の設定</button>
@@ -126,11 +133,14 @@ const PRICE_FIELDS = [
 const PRICE_KEYS = PRICE_FIELDS.map(f=>f[0]);
 const FIELDS = [
   ['name','物件名','text'],['prefecture','都道府県','text'],['city','市町村','text'],['address','所在地（地番）','text'],
-  ['lat','緯度','num'],['lng','経度','num'],['facility_ids','設備ID（カンマ区切り）','list'],
+  ['location','位置（GoogleマップのURL、または「緯度, 経度」）','text'],['facility_ids','設備ID（カンマ区切り）','list'],
   ['voltage','区分','sel:低圧,高圧,特別高圧'],['lots','区画数','num'],['kw_ac','AC容量（kW）','num'],['kw_dc','DC容量（kW）','num'],
-  ['fit_price','FIT単価（円/kWh・税別）','num'],['interconnection_date','連系日','text'],['fit_end','FIT終了（年-月）','text'],
+  ['fit_price','FIT単価（円/kWh・税別）','num'],['interconnection_date','運転開始日（連系日）','text'],['fit_end','FIT終了（年-月）','text'],['fit_type','FIT/FIP区分','sel:FIT,FIP,不明'],
   ['annual_revenue','年間売電収入（円）','num'],['revenue_tax','売電収入の税','sel:税込,税別,不明'],['revenue_period','売電収入の期間','text'],
-  ['annual_kwh','年間発電量（kWh）','num'],
+  ['annual_kwh','年間発電量（kWh・資料の記載）','num'],
+  ['gen_y1','発電実績① 年（例 2025年）','text'],['gen_k1','発電実績① 年間発電量（kWh）','num'],
+  ['gen_y2','発電実績② 年','text'],['gen_k2','発電実績② 年間発電量（kWh）','num'],
+  ['gen_y3','発電実績③ 年','text'],['gen_k3','発電実績③ 年間発電量（kWh）','num'],
   ['land_area','土地面積（㎡）','num'],['land_category','地目','text'],['land_right','土地の権利','text'],
   ['panel','パネル','text'],['panel_count','パネル枚数','num'],['pcs','パワコン','text'],['pcs_count','パワコン台数','num'],['monitoring','遠隔監視','text'],
   ['seller','売主（社外秘）','text'],['broker','仲介会社（社外秘）','text'],['source_note','資料の出どころ','text'],
@@ -151,6 +161,79 @@ function toast(msg, kind='ok'){ const d=document.createElement('div'); d.classNa
 function trackTag(t){ const m={'自社保有':'t-own','販売':'t-sell','ReFort後に判断':'t-refort','見送り':'t-skip','情報不足':'t-info'}; return `<span class="tag ${m[t]||'t-none'}">${esc(t||'未判定')}</span>`; }
 function shortId(id){ return 'SH-' + String(id).slice(0,6).toUpperCase(); }
 async function log(pid, action, detail){ try{ await EC.supabase.from('sh_log').insert({property_id:pid, user_email:EC.me.email, action, detail:detail||null}); }catch(e){} }
+
+/* ---------------- 位置・地図・ナビ ---------------- */
+// GoogleマップのURL・「緯度, 経度」・度分秒のどれでも読み取る
+function parseLocation(str){
+  if (!str) return null; const t = decodeURIComponent(String(str)).replace(/％/g,'%');
+  let m = t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || t.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+       || t.match(/[?&](?:q|query|ll|destination|center|daddr)=(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/)
+       || t.match(/(-?\d{1,3}\.\d+)\s*[,，、\s]\s*(-?\d{1,3}\.\d+)/);
+  let lat, lng;
+  if (m){ lat = Number(m[1]); lng = Number(m[2]); }
+  else {
+    const d = t.match(/(\d+)[°度]\s*(\d+)['′分]\s*([\d.]+)["″秒]?\s*([NS北南])?[\s,，]*(\d+)[°度]\s*(\d+)['′分]\s*([\d.]+)["″秒]?\s*([EW東西])?/);
+    if (!d) return null;
+    lat = Number(d[1]) + Number(d[2])/60 + Number(d[3])/3600; lng = Number(d[5]) + Number(d[6])/60 + Number(d[7])/3600;
+  }
+  if (lat > 100 && lng < 60){ const x = lat; lat = lng; lng = x; }
+  if (!(lat >= 20 && lat <= 46 && lng >= 122 && lng <= 154)) return null;
+  return {lat: Math.round(lat*1e6)/1e6, lng: Math.round(lng*1e6)/1e6};
+}
+function locText(d){ return (d && (d.location || (d.lat && d.lng ? `${d.lat}, ${d.lng}` : ''))) || ''; }
+function applyLocation(data){
+  const loc = String(data.location||'').trim();
+  if (!loc){ delete data.lat; delete data.lng; delete data.location; return true; }
+  const pt = parseLocation(loc);
+  if (pt){ data.lat = pt.lat; data.lng = pt.lng; if (!/^https?:/.test(loc)) data.location = `${pt.lat}, ${pt.lng}`; return true; }
+  return false;
+}
+const hasLoc = d => d && d.lat!=null && d.lng!=null && !isNaN(d.lat);
+let HERE = null;
+function getHere(){
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('この端末では現在地を取得できません'));
+    navigator.geolocation.getCurrentPosition(
+      pos => { HERE = {lat: pos.coords.latitude, lng: pos.coords.longitude}; res(HERE); },
+      () => rej(new Error('現在地を取得できませんでした。ブラウザの位置情報の許可を確認してください')),
+      {enableHighAccuracy:true, timeout:15000, maximumAge:300000});
+  });
+}
+function distKm(a, b){
+  const R = 6371, r = x => x*Math.PI/180, dLat = r(b.lat-a.lat), dLng = r(b.lng-a.lng);
+  const h = Math.sin(dLat/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+const kmText = k => k==null ? '―' : (k < 10 ? k.toFixed(1) : Math.round(k).toLocaleString('ja-JP')) + 'km';
+const gmapUrl = d => (d.location && /^https?:/.test(d.location)) ? d.location : `https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lng}`;
+const navUrl = d => `https://www.google.com/maps/dir/?api=1&destination=${d.lat},${d.lng}&travelmode=driving`;
+function routeUrl(list){
+  const pts = list.map(p => `${p.data.lat},${p.data.lng}`); const dest = pts.pop();
+  return `https://www.google.com/maps/dir/?api=1&destination=${dest}${pts.length ? '&waypoints=' + encodeURIComponent(pts.join('|')) : ''}&travelmode=driving`;
+}
+function orderNearest(start, list){
+  const rest = list.slice(), out = []; let cur = start;
+  while (rest.length){ let bi = 0, bd = Infinity; rest.forEach((p,i) => { const d = distKm(cur, p.data); if (d < bd){ bd = d; bi = i; } }); const nx = rest.splice(bi,1)[0]; out.push(nx); cur = nx.data; }
+  return out;
+}
+async function geocode(q){
+  const r = await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q=' + encodeURIComponent(q));
+  const j = await r.json(); if (!j || !j.length) return null;
+  const [lng, lat] = j[0].geometry.coordinates; return {lat, lng, title: j[0].properties.title};
+}
+const TRACK_COLOR = {'自社保有':'#1b7f3b','販売':'#1d5fa8','ReFort後に判断':'#6a3fb5','見送り':'#78909c','情報不足':'#b26a00','未判定':'#5b6b76'};
+function makeMap(el, center, zoom){
+  const std = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', {attribution:'地理院タイル', maxZoom:18});
+  const photo = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', {attribution:'地理院タイル（写真）', maxZoom:18});
+  const map = L.map(el, {layers:[std]}).setView(center, zoom);
+  L.control.layers({'地図':std, '航空写真':photo}).addTo(map);
+  return map;
+}
+function pinFor(p){
+  const t = p.track!=='未判定' ? p.track : assess(p).candidate;
+  return L.circleMarker([p.data.lat, p.data.lng], {radius:9, color:'#fff', weight:2, fillColor:TRACK_COLOR[t]||'#5b6b76', fillOpacity:.95});
+}
+let MAPOBJ = null;
 
 /* ---------------- 査定の計算 ---------------- */
 function toEx(v, basis){ if (v==null) return null; return basis==='税込' ? v/(1+(S.tax_rate||0.1)) : v; }
@@ -193,6 +276,30 @@ function priceBreakdown(d, r){
   r.priceEx = base; r.fee = fee; r.feeAssumed = false; r.P = total; r.priceConfirmed = !flags.length;
   for (const f of flags) r.warnings.push('【価格】'+f);
 }
+/* お客様が重視する4つの指標（設備規模・発電実績・FIT条件・収益性） */
+function keyRows(p, a, b){
+  const d = p.data||{}, lo=S.yield_low||1100, hi=S.yield_high||1300, y = b || a;
+  return [
+    ['設備規模', [
+      ['DC容量／AC容量', `DC ${num(d.kw_dc,1)}kW ／ AC ${num(d.kw_ac,1)}kW`],
+      ['過積載率（DC÷AC）', a.overload ? pct(a.overload,0) : '―']]],
+    ['発電実績', [
+      ['年間発電量（実績）', a.genList.length ? a.genList.map(x=>`${esc(x.y||'')} ${num(x.k)}kWh`).join('<br>') : (a.kwh ? `${num(a.kwh)}kWh${a.revEstimated?'（想定）':(a.kwhFromActual?'':'（売電収入から逆算）')}` : '―')],
+      ['kWh/kW（年間発電量÷DC容量）', a.yield ? `${num(a.yield)}kWh/kW${a.revEstimated?'（想定）':''}　<span style="color:#5b6b76">（関東の目安 ${num(lo)}〜${num(hi)}kWh/kW${a.yieldBand&&!a.revEstimated?'：'+a.yieldBand:''}）</span>` : '―']]],
+    ['FIT条件', [
+      ['売電単価', d.fit_price ? `${esc(d.fit_price)}円/kWh（税別）` : '―'],
+      ['運転開始日', esc(d.interconnection_date||'―')],
+      ['FIT終了年月（残り）', `${esc(d.fit_end||'―')}${a.years!=null?'（残り'+a.years.toFixed(1)+'年）':''}`],
+      ['FIT/FIP区分', esc(d.fit_type||'―')]]],
+    ['収益性', [
+      ['年間売電収入（税抜）', `${man(a.rev)}${a.revEstimated?'（想定）':(d.revenue_period?'（'+esc(d.revenue_period)+'）':'')}`],
+      ['表面利回り', pct(y.surface)],
+      ['実質利回り（経費差引後）', `${pct(y.netYield)}${y.opex?'　<span style="color:#5b6b76">（経費 年'+man(y.opex)+'）</span>':''}`]]]
+  ];
+}
+function keyTableHTML(p, a, b){
+  return keyRows(p,a,b).map(([g,rows])=>`<tr><th colspan="2" style="background:#e7f4ee;width:auto">${g}</th></tr>`+rows.map(([l,v])=>`<tr><th>${l}</th><td>${v}</td></tr>`).join('')).join('');
+}
 function priceTable(a){
   if (!a.priceRows || !a.priceRows.length) return '<p class="muted">売値が未入力です。</p>';
   return `<table>${a.priceRows.map(x=>`<tr${x.total?' style="background:#f0f5f3"':''}><td>${x.total?'<b>':''}${esc(x.label)}${x.total?'</b>':''}</td><td class="num">${x.total?'<b>':''}${yen(x.amount)}${x.total?'</b>':''}</td><td class="muted">${esc(x.note||'')}</td></tr>`).join('')}</table>
@@ -227,10 +334,16 @@ function assess(p){
   if (!fit) r.missing.push('FIT単価'); if (r.years==null) r.missing.push('FIT終了（年-月）'); if (!kwdc) r.missing.push('DC容量');
   let rev = toEx(toNum(d.annual_revenue), d.revenue_tax);
   r.revEstimated = false;
-  if (!rev && toNum(d.annual_kwh) && fit) rev = toNum(d.annual_kwh)*fit;
+  r.genList = [1,2,3].map(i=>({y:d['gen_y'+i], k:toNum(d['gen_k'+i])})).filter(x=>x.k);
+  r.genAvg = r.genList.length ? r.genList.reduce((s,x)=>s+x.k,0)/r.genList.length : null;
+  const kwhActual = r.genAvg || toNum(d.annual_kwh);
+  r.overload = (kwdc && toNum(d.kw_ac)) ? kwdc/toNum(d.kw_ac) : null;
+  if (!rev && kwhActual && fit) rev = kwhActual*fit;
   if (!rev && kwdc && fit){ rev = kwdc*(S.expected_yield||1150)*fit; r.revEstimated = true; r.missing.push('売電実績（標準発電量で仮計算中）'); }
   r.rev = rev;
-  if (rev && fit && kwdc){ r.kwh = rev/fit; r.yield = r.kwh/kwdc; r.gap = 1 - r.yield/(S.expected_yield||1150); }
+  if (kwdc && (kwhActual || (rev && fit))){ r.kwh = kwhActual || rev/fit; r.kwhFromActual = !!kwhActual; r.yield = r.kwh/kwdc; r.gap = 1 - r.yield/(S.expected_yield||1150); }
+  if (r.yield && !r.revEstimated){ const lo=S.yield_low||1100, hi=S.yield_high||1300; r.yieldBand = r.yield<lo?'目安を下回る':(r.yield>hi?'目安を上回る':'目安の範囲内'); }
+  if (!r.genList.length) r.missing.push('発電実績（直近3年分）');
   priceBreakdown(d, r);
   if (!kwac || !toNum(d.kw_ac)) r.warnings.push('AC容量が未入力です（経費とパワコン費用をDC容量で仮計算）');
   if (d.annual_revenue && (!d.revenue_tax || d.revenue_tax==='不明')) r.warnings.push('売電収入が税込か税別か不明です（税別として計算）');
@@ -273,7 +386,7 @@ function assess(p){
     if (r.P){
       r.ratio = r.P/tot; r.gapFit = net - r.P;
       r.irrFit = irr([-r.P, ...fitOnly]); r.irrAll = irr([-r.P, ...all]);
-      r.surface = rev/r.P;
+      r.surface = rev/r.P; r.netYield = (rev - r.opex)/r.P;
       r.fitJudge = r.ratio <= r.line6 ? '◎ FIT内でIRR目標以上' : (r.ratio <= r.limit ? '○ FIT内で回収可' : '✕ FIT内で回収不可');
     }
   }
@@ -289,6 +402,7 @@ function assess(p){
   if (kwdc && toNum(d.land_area) && toNum(d.land_area)/kwdc < 8) r.warnings.push(`土地面積（${num(d.land_area)}㎡）がDC容量に対して小さいです（1kWあたり${(toNum(d.land_area)/kwdc).toFixed(1)}㎡）。他の筆や借地がないか確認`);
   if (r.gap!=null && !r.revEstimated && r.gap >= (S.refort_gap||0.2)) r.warnings.push(`発電量が標準より${pct(r.gap,0)}低いです（1kWあたり${num(r.yield)}kWh）。原因の確認が必要`);
   if (r.yield && !r.revEstimated && r.yield > (S.expected_yield||1150)*1.35) r.warnings.push(`発電量が標準より大きすぎます（1kWあたり${num(r.yield)}kWh）。売電額やFIT単価の読み違いがないか確認`);
+  if (r.genAvg && toNum(d.annual_revenue) && fit){ const k2 = toEx(toNum(d.annual_revenue), d.revenue_tax)/fit; if (Math.abs(k2/r.genAvg-1) > 0.1) r.warnings.push(`発電実績（平均${num(r.genAvg)}kWh）と売電収入から逆算した発電量（${num(k2)}kWh）が1割以上ずれています。出力制御や単価を確認`); }
   if (kwdc && kwac && kwdc/kwac > 2.2) r.warnings.push('過積載率が220%を超えています。容量の読み違いがないか確認');
   // 振り分け候補
   const ko = ((p.grade||{}).knockouts||[]);
@@ -322,11 +436,11 @@ async function saveProp(p, fields){
 }
 
 /* ---------------- 画面切り替え ---------------- */
-function go(v){ VIEW=v; CUR=null; document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on', b.dataset.v===v)); render(); }
+function go(v){ if (MAPOBJ){ try{ MAPOBJ.remove(); }catch(e){} MAPOBJ=null; } VIEW=v; CUR=null; document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on', b.dataset.v===v)); render(); }
 function render(){
   const m = $('#main');
   if (CUR) return renderDetail(m);
-  ({list:renderList, intake:renderIntake, stock:renderStock, own:renderOwn, settings:renderSettings})[VIEW](m);
+  ({list:renderList, intake:renderIntake, stock:renderStock, own:renderOwn, settings:renderSettings, map:renderMap})[VIEW](m);
 }
 
 /* ---------------- 物件一覧 ---------------- */
@@ -423,9 +537,10 @@ async function fileToText(f){
 const EXTRACT_SYSTEM = `あなたは太陽光発電所の売買物件の資料を読み取る担当です。渡された資料（PDF・画像・文章）から物件情報を読み取り、JSONだけを返してください。説明文やコードブロックは不要です。
 読み取れない項目は null にしてください。推測で埋めないでください。数字はカンマや単位を外した数値にしてください（円・kW・㎡・kWh）。
 返すJSONの形：
-{"name":物件名（無ければ「都道府県+市町村+容量」）,"prefecture":"","city":"","address":"地番まで","lat":数値,"lng":数値,"facility_ids":["設備ID"],
+{"name":物件名（無ければ「都道府県+市町村+容量」）,"prefecture":"","city":"","address":"地番まで","lat":数値,"lng":数値,"location":"資料にGoogleマップのURLがあればそのURL","facility_ids":["設備ID"],
 "voltage":"低圧|高圧|特別高圧"（AC50kW未満は低圧、2000kW未満は高圧）,"lots":区画数,"kw_ac":数値,"kw_dc":数値,
-"fit_price":FIT単価（税別の円/kWh）,"interconnection_date":"YYYY-MM-DD か YYYY-MM","fit_end":"YYYY-MM"（記載があれば。無ければ連系の20年後の前月を入れ、notesにその旨）,
+"fit_price":FIT単価（税別の円/kWh）,"interconnection_date":"YYYY-MM-DD か YYYY-MM","fit_end":"YYYY-MM"（記載があれば。無ければ連系の20年後の前月を入れ、notesにその旨）,"fit_type":"FIT|FIP|不明",
+"gen_y1":"発電実績の年（新しい順。例 2025年）","gen_k1":その年の年間発電量kWh,"gen_y2":"","gen_k2":数値,"gen_y3":"","gen_k3":数値,
 "price":売値（資料に書かれた金額そのまま・円）,"price_tax":"税込|税別|不明"（記載が無ければ不明）,
 "land_included":"土地込み|土地別|借地|要相談|不明"（土地が売値に含まれるか。『価格に含む』なら土地込み）,"land_price":土地の金額（内訳や別途の記載がある場合のみ）,
 "fee_mode":"なし|売値に込み|別途（率）|別途（金額）|不明"（『＋紹介手数料』は別途。率も金額も無ければ不明）,"fee_rate":手数料率（3%なら0.03。記載がある場合のみ）,"fee_amount":手数料の金額,
@@ -489,7 +604,8 @@ function drawIntakeResult(){
     <p class="muted">${target?'オレンジの欄は、登録済みの内容と読み取った内容が違う項目です。正しい方に直してから反映してください。':'空欄は資料から読み取れなかった項目です。分かる範囲で入力してください。'}</p>
     <div class="grid2" id="exForm">
       ${ALL_FIELDS.map(([k,l,t])=>{
-        let v = j[k]; if (target && (v==null||v==='') ) v = base[k];
+        let v = k==='location' ? (j.location || (j.lat&&j.lng?`${j.lat}, ${j.lng}`:null)) : j[k];
+        if (target && (v==null||v==='') ) v = k==='location' ? locText(base) : base[k];
         const changed = target && j[k]!=null && j[k]!=='' && base[k]!=null && String(base[k])!==String(j[k]);
         return fieldInput(k,l,t,v,changed, changed?`登録済み：${Array.isArray(base[k])?base[k].join(','):base[k]}`:'');
       }).join('')}
@@ -537,12 +653,14 @@ async function saveIntake(){
     if (target){
       const data = Object.assign({}, target.data);
       for (const [k,v] of Object.entries(form)) if (v!=null) data[k]=v;
+      applyLocation(data);
       const notes = [target.notes||'', cautions].filter(Boolean).join('\n');
       const { error } = await EC.supabase.from('sh_properties').update({data, notes, name: form.name || target.name}).eq('id', target.id);
       if (error) throw error; pid = target.id;
       await log(pid,'資料を追加',{files: INTAKE.files.map(f=>f.name)});
     } else {
       const data = {}; for (const [k,v] of Object.entries(form)) if (v!=null) data[k]=v;
+      applyLocation(data);
       const name = form.name || [form.prefecture, form.city, form.kw_dc?form.kw_dc+'kW':''].filter(Boolean).join(' ') || '名称未設定の物件';
       const { data:row, error } = await EC.supabase.from('sh_properties').insert({name, data, status:'受付', owner_name: EC.me.full_name||EC.me.email, notes: cautions||null}).select().single();
       if (error) throw error; pid = row.id;
@@ -567,10 +685,10 @@ function renderDetail(m){
       ${p.is_stock?'<span class="tag t-sell">販売ストック</span>':''}
     </div>
     <div class="kpis" style="margin-top:10px">
-      <div class="kpi"><span>規模</span><b>${num(d.kw_dc,1)}kW</b><span>${esc(d.voltage||'')} AC${num(d.kw_ac,1)}kW</span></div>
+      <div class="kpi"><span>規模</span><b>${num(d.kw_dc,1)}kW</b><span>${esc(d.voltage||'')} AC${num(d.kw_ac,1)}kW・過積載率 ${a.overload?pct(a.overload,0):'―'}</span></div>
       <div class="kpi"><span>FIT残り</span><b>${a.years==null?'―':a.years.toFixed(1)+'年'}</b><span>${esc(d.fit_price||'―')}円・${esc(d.fit_end||'')}まで</span></div>
-      <div class="kpi"><span>年間売電（税抜）</span><b>${man(a.rev)}</b><span>${a.revEstimated?'標準発電量で仮計算':'1kWあたり'+num(a.yield)+'kWh'}</span></div>
-      <div class="kpi"><span>取得総額（税抜）${a.P&&!a.priceConfirmed?' <span class="tag t-warn">未確定</span>':''}</span><b>${oku(a.P)}</b><span>売値 ${oku(a.priceRaw)}（${esc(d.price_tax||'税不明')}）${a.fee?`＋手数料 ${man(a.fee)}${a.feeAssumed?'（仮定）':''}`:''}<br>表面利回り ${pct(a.surface)}</span></div>
+      <div class="kpi"><span>年間売電（税抜）</span><b>${man(a.rev)}</b><span>${a.revEstimated?'標準発電量で仮計算':num(a.yield)+'kWh/kW（'+(a.yieldBand||'')+'）'}<br>実績 ${a.genList.length}年分</span></div>
+      <div class="kpi"><span>取得総額（税抜）${a.P&&!a.priceConfirmed?' <span class="tag t-warn">未確定</span>':''}</span><b>${oku(a.P)}</b><span>売値 ${oku(a.priceRaw)}（${esc(d.price_tax||'税不明')}）${a.fee?`＋手数料 ${man(a.fee)}${a.feeAssumed?'（仮定）':''}`:''}<br>表面利回り ${pct(a.surface)}・実質 ${pct(a.netYield)}</span></div>
       <div class="kpi"><span>価格比率／回収限界</span><b>${pct(a.ratio)}</b><span>限界 ${pct(a.limit)}・目標IRRライン ${pct(a.line6)}</span></div>
       <div class="kpi"><span>当社の買取額の目安</span><b>${oku(a.buy)}</b><span>格付け ${a.rank||'未採点（Bで計算）'}・掛け率${pct(a.buyRate,0)}</span></div>
     </div>
@@ -593,21 +711,32 @@ function dInfo(b,p){
     </div>
     <div class="field" style="margin-top:8px"><label>メモ（社内）</label><textarea data-m="notes">${esc(p.notes||'')}</textarea></div>
   </div>
+  <div class="card"><h2>位置と地図</h2>
+    <p class="muted">「物件情報」の位置の欄に、GoogleマップのURLか「緯度, 経度」を貼って保存すると、地図にピンが立ちます。住所から探したり、地図をクリックして指定することもできます。</p>
+    <div class="row">
+      <button class="btn sec sm" id="geoBtn">住所から位置を探す</button>
+      <button class="btn sec sm" id="pickBtn">地図をクリックして位置を指定</button>
+      ${hasLoc(p.data)?`<a class="btn gray sm" target="_blank" href="${esc(gmapUrl(p.data))}">Googleマップで開く</a><a class="btn sm" target="_blank" href="${esc(navUrl(p.data))}">ナビ（現在地から）</a><button class="btn gray sm" id="distBtn">現在地からの距離</button><span id="distOut" class="muted"></span>`:'<span class="muted">位置が未登録です</span>'}
+    </div>
+    <div id="pmap" class="map"></div>
+  </div>
   <div class="card"><h2>価格の条件と内訳</h2>
     <p class="muted">物件は税込・税別・土地込み・土地別・手数料込み・別途など、さまざまな形で届きます。資料の記載どおりに売値を入れ、条件を選ぶと、査定に使う「取得総額（税抜）」が計算されます。</p>
     <div class="grid2" id="prForm">${PRICE_FIELDS.map(([k,l,t])=>fieldInput(k,l,t,p.data[k],false,'')).join('')}</div>
     <h3>内訳</h3>${priceTable(assess(p))}
   </div>
-  <div class="card"><h2>物件情報</h2><div class="grid2" id="pForm">${FIELDS.map(([k,l,t])=>fieldInput(k,l,t,p.data[k],false,'')).join('')}</div>
+  <div class="card"><h2>物件情報</h2><div class="grid2" id="pForm">${FIELDS.map(([k,l,t])=>fieldInput(k,l,t,k==='location'?locText(p.data):p.data[k],false,k==='location'&&p.data.location&&!hasLoc(p.data)?'このURLからは位置を読み取れませんでした（短縮URLなど）。地図で指定してください':'')).join('')}</div>
   <div class="row" style="margin-top:12px"><button class="btn" id="saveInfo">保存する</button>
   ${EC.can('admin','manager')?'<button class="btn danger sm right" id="delProp">この物件を削除</button>':''}</div></div>`;
   $('#saveInfo').onclick = async () => {
     const data = Object.assign({}, p.data, readForm('#pForm'), readForm('#prForm'));
     for (const k of Object.keys(data)) if (data[k]==null) delete data[k];
+    if (!applyLocation(data)) toast('位置を読み取れませんでした。URLはそのまま残します。地図をクリックして指定してください','warn');
     p.data = data; if (data.name) p.name = data.name;
     document.querySelectorAll('#mgForm [data-m], [data-m="notes"]').forEach(el => p[el.dataset.m] = el.value || null);
     if (await saveProp(p, ['data','name','status','route','owner_name','next_action','due_date','notes'])){ await log(p.id,'物件情報を更新'); toast('保存しました'); render(); }
   };
+  setTimeout(() => initPropMap(p), 0);
   const del = $('#delProp'); if (del) del.onclick = async () => {
     if (!confirm('この物件と資料をすべて削除します。元に戻せません。よろしいですか？')) return;
     const { error } = await EC.supabase.from('sh_properties').delete().eq('id', p.id);
@@ -615,9 +744,43 @@ function dInfo(b,p){
     await loadAll(); CUR=null; render(); toast('削除しました');
   };
 }
+function initPropMap(p){
+  if (!window.L || !$('#pmap')) return;
+  if (MAPOBJ){ try{ MAPOBJ.remove(); }catch(e){} MAPOBJ = null; }
+  const d = p.data||{}, has = hasLoc(d);
+  const map = MAPOBJ = makeMap($('#pmap'), has ? [d.lat, d.lng] : [36.1, 139.9], has ? 16 : 8);
+  let mk = has ? pinFor(p).addTo(map).bindPopup(esc(p.name)) : null;
+  const setPoint = (lat, lng, note) => {
+    lat = Math.round(lat*1e6)/1e6; lng = Math.round(lng*1e6)/1e6;
+    if (mk) map.removeLayer(mk); mk = L.marker([lat, lng]).addTo(map);
+    const inp = $('#pForm [data-k="location"]'); if (inp){ inp.value = `${lat}, ${lng}`; inp.parentElement.classList.add('changed'); }
+    toast((note||'位置を指定しました') + '。「保存する」を押すと確定します', 'info');
+  };
+  let picking = false;
+  $('#pickBtn').onclick = () => { picking = !picking; $('#pmap').classList.toggle('pick', picking); $('#pickBtn').textContent = picking ? 'クリックで指定中（もう一度押すと終了）' : '地図をクリックして位置を指定'; };
+  map.on('click', e => { if (picking) setPoint(e.latlng.lat, e.latlng.lng); });
+  $('#geoBtn').onclick = async () => {
+    const q = (d.address || [d.prefecture, d.city].filter(Boolean).join('')).replace(/[,、].*$/, '');
+    if (!q) return toast('所在地が未入力です','warn');
+    try{ const g = await geocode(q); if (!g) return toast('住所から位置が見つかりませんでした。地図をクリックして指定してください','warn');
+      map.setView([g.lat, g.lng], 16); setPoint(g.lat, g.lng, `「${g.title}」の位置を仮に指定しました（地番の位置とずれることがあります）`);
+    }catch(e){ toast('住所の検索に失敗しました','bad'); }
+  };
+  const db = $('#distBtn'); if (db) db.onclick = async () => {
+    $('#distOut').textContent = '現在地を取得中…';
+    try{ const h = await getHere(); $('#distOut').textContent = `現在地から直線で ${kmText(distKm(h, d))}（道のりはナビで確認）`;
+      L.circleMarker([h.lat, h.lng], {radius:7, color:'#fff', weight:2, fillColor:'#d32f2f', fillOpacity:1}).addTo(map).bindPopup('現在地');
+    }catch(e){ $('#distOut').textContent = e.message; }
+  };
+}
 function dAssess(b,p,a,canDecide){
   const cf = (a.cfAll||[]);
   b.innerHTML = `
+  <div class="card">
+    <h2>主要指標（お客様向け資料と同じ4項目）</h2>
+    <table class="keyt">${keyTableHTML(p,a,null)}</table>
+    <p class="muted">利回りは取得総額（税抜）に対する値です。販売価格での利回りは「資料を出す」の資料に載ります。</p>
+  </div>
   <div class="card">
     <h2>振り分け</h2>
     <p>アプリの候補：${trackTag(a.candidate)}</p>
@@ -780,15 +943,12 @@ function stageBody(p, stage){
   const prev = [d.prefecture, (d.city||'').replace(/(郡).*/,'$1')].filter(Boolean).join(' ');
   let h = `<h1>${stage===1?'太陽光発電所 物件紹介':stage===2?'太陽光発電所 物件概要書':'太陽光発電所 詳細資料'}</h1>
   <div class="sub">物件番号 ${shortId(p.id)}　｜　株式会社アースコム　｜　${new Date().toLocaleDateString('ja-JP')}</div>
-  <div class="big"><div>販売価格（税抜）<b>${p.sale_price?oku(p.sale_price):'ご相談'}</b></div><div>表面利回り<b>${b.surface?pct(b.surface):'―'}</b></div><div>FIT残り<b>${a.years?a.years.toFixed(1)+'年':'―'}</b></div><div>当社格付け<b>${rank}</b></div></div>
+  <div class="big"><div>販売価格（税抜）<b>${p.sale_price?oku(p.sale_price):'ご相談'}</b></div><div>表面／実質利回り<b>${b.surface?pct(b.surface):'―'}／${b.netYield?pct(b.netYield):'―'}</b></div><div>FIT終了<b>${esc(d.fit_end||'―')}</b></div><div>当社格付け<b>${rank}</b></div></div>
+  <h2>主要指標</h2><table>${keyTableHTML(p, a, b)}</table>
   <h2>物件の概要</h2><table>
   <tr><th>所在地</th><td>${stage===1?esc(prev||'―'):esc(d.address||prev)}</td></tr>
-  <tr><th>区分</th><td>${esc(d.voltage||'―')}${d.lots?'（'+d.lots+'区画）':''}</td></tr>
-  <tr><th>規模</th><td>AC ${num(d.kw_ac,1)}kW ／ DC ${num(d.kw_dc,1)}kW</td></tr>
-  <tr><th>FIT単価・期間</th><td>${esc(d.fit_price||'―')}円/kWh（税別）・${esc(d.fit_end||'―')}まで</td></tr>
-  <tr><th>年間売電収入（税抜）</th><td>${man(a.rev)}${a.revEstimated?'（想定）':(d.revenue_period?'（'+esc(d.revenue_period)+'の実績）':'')}</td></tr>`;
+  <tr><th>区分</th><td>${esc(d.voltage||'―')}${d.lots?'（'+d.lots+'区画）':''}</td></tr>`;
   if (stage>=2) h += `
-  <tr><th>連系日</th><td>${esc(d.interconnection_date||'―')}</td></tr>
   <tr><th>パネル</th><td>${esc(d.panel||'―')}${d.panel_count?'　'+num(d.panel_count)+'枚':''}</td></tr>
   <tr><th>パワコン</th><td>${esc(d.pcs||'―')}${d.pcs_count?'　'+num(d.pcs_count)+'台':''}</td></tr>
   <tr><th>遠隔監視</th><td>${esc(d.monitoring||'―')}</td></tr>
@@ -884,13 +1044,57 @@ ${a.warnings.length?'\n【確認事項】\n'+a.warnings.map(x=>'・'+x).join('\n
 function modal(html){ $('#modalHost').innerHTML = `<div class="modal" onclick="if(event.target===this)closeModal()"><div class="box">${html}</div></div>`; }
 function closeModal(){ $('#modalHost').innerHTML=''; }
 
+/* ---------------- 地図（全物件・距離・ルート） ---------------- */
+let MAPF = {track:'', sortHere:false};
+function renderMap(m){
+  const all = PROPS.map(p=>({p, t: p.track!=='未判定' ? p.track : assess(p).candidate}));
+  const located = all.filter(x=>hasLoc(x.p.data) && (!MAPF.track || x.t===MAPF.track));
+  const missing = all.filter(x=>!hasLoc(x.p.data));
+  let rows = located.map(x=>Object.assign(x, {km: HERE ? distKm(HERE, x.p.data) : null}));
+  if (HERE && MAPF.sortHere) rows.sort((a,b)=>a.km-b.km);
+  m.innerHTML = `<div class="card">
+    <div class="row"><h2 style="margin:0">物件の地図</h2>
+      <select id="mTrack"><option value="">振り分け：すべて</option>${TRACKS.map(t=>`<option ${MAPF.track===t?'selected':''}>${t}</option>`).join('')}</select>
+      <button class="btn sec sm" id="hereBtn">${HERE?'現在地を取り直す':'現在地からの距離を出す'}</button>
+      <span class="muted">${Object.entries(TRACK_COLOR).map(([k,c])=>`<span style="color:${c}">●</span>${k}`).join('　')}</span></div>
+    <div id="allmap" class="map big"></div>
+    ${missing.length?`<p class="muted">位置が未登録の物件が${missing.length}件あります：${missing.map(x=>`<a href="#" onclick="openProp('${x.p.id}');return false">${esc(x.p.name)}</a>`).join('、')}</p>`:''}
+  </div>
+  <div class="card"><div class="row"><h2 style="margin:0">一覧と距離</h2>
+    <button class="btn sm right" id="routeBtn">チェックした物件を回るルートを作る</button></div>
+    <p class="muted">距離は現在地からの直線距離です。実際の道のりと時間は「ナビ」で確認してください。ルートは現在地から近い順に並べてGoogleマップで開きます（経由地は9か所まで）。</p>
+    <table><tr><th></th><th>物件</th><th>振り分け</th><th class="num">DC</th><th class="num">現在地から</th><th></th></tr>
+    ${rows.map(x=>`<tr><td><input type="checkbox" class="rt" value="${x.p.id}"></td><td><a href="#" onclick="openProp('${x.p.id}');return false">${esc(x.p.name)}</a><div class="muted">${esc(x.p.data.city||'')}</div></td><td>${trackTag(x.t)}</td><td class="num">${num(x.p.data.kw_dc,1)}kW</td><td class="num">${kmText(x.km)}</td><td><a class="btn sm" target="_blank" href="${esc(navUrl(x.p.data))}">ナビ</a></td></tr>`).join('')||'<tr><td colspan="6" class="muted">位置が登録された物件がありません</td></tr>'}
+    </table></div>`;
+  $('#mTrack').onchange = e => { MAPF.track = e.target.value; renderMap(m); };
+  $('#hereBtn').onclick = async () => { try{ await getHere(); MAPF.sortHere = true; renderMap(m); toast('現在地から近い順に並べました'); }catch(e){ toast(e.message,'warn'); } };
+  $('#routeBtn').onclick = async () => {
+    const ids = [...document.querySelectorAll('.rt:checked')].map(x=>x.value);
+    if (!ids.length) return toast('回る物件にチェックを入れてください','warn');
+    if (ids.length > 10) return toast('一度に回れるのは10か所までです','warn');
+    let list = ids.map(id=>PROPS.find(p=>p.id===id));
+    try{ const h = HERE || await getHere(); list = orderNearest(h, list); }catch(e){ toast('現在地が取れないため、チェックした順でルートを作ります','warn'); }
+    window.open(routeUrl(list), '_blank');
+  };
+  setTimeout(() => {
+    if (!window.L) return;
+    if (MAPOBJ){ try{ MAPOBJ.remove(); }catch(e){} }
+    const map = MAPOBJ = makeMap($('#allmap'), [36.2, 139.9], 8);
+    const pts = [];
+    located.forEach(x => { const d = x.p.data; pts.push([d.lat, d.lng]);
+      pinFor(x.p).addTo(map).bindPopup(`<b>${esc(x.p.name)}</b><br>${esc(x.t)}・DC ${num(d.kw_dc,1)}kW${HERE?'<br>現在地から '+kmText(distKm(HERE,d)):''}<br><a href="#" onclick="openProp('${x.p.id}');return false">物件を開く</a>　<a target="_blank" href="${esc(navUrl(d))}">ナビ</a>`); });
+    if (HERE){ L.circleMarker([HERE.lat, HERE.lng], {radius:7, color:'#fff', weight:2, fillColor:'#d32f2f', fillOpacity:1}).addTo(map).bindPopup('現在地'); pts.push([HERE.lat, HERE.lng]); }
+    if (pts.length > 1) map.fitBounds(pts, {padding:[30,30]}); else if (pts.length) map.setView(pts[0], 14);
+  }, 0);
+}
+
 /* ---------------- 販売ストック ---------------- */
 function renderStock(m){
   const rows = PROPS.filter(p=>p.is_stock || p.track==='販売').map(p=>({p,a:assess(p),b:buyerView(p)}));
   m.innerHTML = `<div class="card"><h2>販売ストック</h2>
   <p class="muted">既存のお客様や投資家にすぐ出せる物件です。チェックを入れてまとめて「物件紹介」を出せます（売主・仕入れ値は出ません）。物件をストックに入れるには、物件の「査定・振り分け」で設定します。</p>
-  <div style="overflow:auto"><table><tr><th></th><th>物件番号</th><th>エリア</th><th>区分</th><th class="num">DC</th><th class="num">FIT残り</th><th class="num">販売価格（税抜）</th><th class="num">表面利回り</th><th class="num">IRR（卒FIT込）</th><th>格付け</th><th>状況</th></tr>
-  ${rows.map(({p,a,b})=>`<tr><td><input type="checkbox" class="stk" value="${p.id}"></td><td><a href="#" onclick="openProp('${p.id}');return false">${shortId(p.id)}</a><div class="muted">${esc(p.name)}</div></td><td>${esc((p.data.prefecture||'')+' '+(p.data.city||''))}</td><td>${esc(p.data.voltage||'')}</td><td class="num">${num(p.data.kw_dc,1)}kW</td><td class="num">${a.years?a.years.toFixed(1)+'年':'―'}</td><td class="num">${p.sale_price?oku(p.sale_price):'<span style="color:var(--bad)">未設定</span>'}</td><td class="num">${pct(b.surface)}</td><td class="num">${pct(b.irrAll)}</td><td>${a.rank||'―'}</td><td>${esc(p.status)}</td></tr>`).join('')||'<tr><td colspan="11" class="muted">販売ストックはまだありません</td></tr>'}
+  <div style="overflow:auto"><table><tr><th></th><th>物件番号</th><th>エリア</th><th>区分</th><th class="num">DC／過積載率</th><th class="num">kWh/kW</th><th>FIT終了</th><th class="num">販売価格（税抜）</th><th class="num">表面／実質利回り</th><th class="num">IRR（卒FIT込）</th><th>格付け</th><th>状況</th></tr>
+  ${rows.map(({p,a,b})=>`<tr><td><input type="checkbox" class="stk" value="${p.id}"></td><td><a href="#" onclick="openProp('${p.id}');return false">${shortId(p.id)}</a><div class="muted">${esc(p.name)}</div></td><td>${esc((p.data.prefecture||'')+' '+(p.data.city||''))}</td><td>${esc(p.data.voltage||'')}</td><td class="num">${num(p.data.kw_dc,1)}kW<div class="muted">${a.overload?pct(a.overload,0):'―'}</div></td><td class="num">${a.yield?num(a.yield):'―'}${a.revEstimated?'<div class="muted">想定</div>':''}</td><td>${esc(p.data.fit_end||'―')}<div class="muted">${a.years!=null?'残り'+a.years.toFixed(1)+'年':''}</div></td><td class="num">${p.sale_price?oku(p.sale_price):'<span style="color:var(--bad)">未設定</span>'}</td><td class="num">${pct(b.surface)}<div class="muted">実質 ${pct(b.netYield)}</div></td><td class="num">${pct(b.irrAll)}</td><td>${a.rank||'―'}</td><td>${esc(p.status)}</td></tr>`).join('')||'<tr><td colspan="12" class="muted">販売ストックはまだありません</td></tr>'}
   </table></div>
   <div class="row" style="margin-top:10px"><button class="btn" id="bulk" ${EC.can('admin','manager')?'':'disabled'}>チェックした物件の「物件紹介」をまとめて出す</button></div></div>`;
   $('#bulk').onclick = () => {
@@ -927,7 +1131,7 @@ function renderSettings(m){
   <p class="muted">運用しながら判断基準を育てるための画面です。変更すると、すべての物件の査定と振り分け候補がすぐに計算し直されます。${admin?'':'<b>変更できるのは管理者（社長）のみです。</b>'}</p>
   <h3>買取額と振り分け</h3><div class="grid2">
     ${nf('base_rate','基準掛け率（0.5＝50％）')}${nf('irr_target','目標IRR（0.06＝6％）')}${nf('own_min_fit_years','自社保有の条件：FIT残り年数','年以上')}
-    ${nf('refort_gap','ReFort後に判断：発電量が標準より何割低いか（0.2＝2割）')}${nf('expected_yield','標準発電量','kWh/kW（DC）')}${nf('fee_rate','紹介手数料（0.03＝3％）')}
+    ${nf('refort_gap','ReFort後に判断：発電量が標準より何割低いか（0.2＝2割）')}${nf('expected_yield','標準発電量','kWh/kW（DC）')}${nf('yield_low','発電量の目安（下限）','kWh/kW')}${nf('yield_high','発電量の目安（上限）','kWh/kW')}${nf('fee_rate','紹介手数料（0.03＝3％）')}
     ${nf('own_target_kw','今期の自社発電所の増加目標','kW（DC）')}<div class="field"><label>目標の名前</label><input data-s="own_target_label" value="${esc(S.own_target_label||'')}" ${dis}></div>
   </div>
   <h3>格付けと掛け率</h3><div class="grid2">
