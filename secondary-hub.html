@@ -213,6 +213,7 @@ const ICONS = {
 };
 /* ---------------- 共通 ---------------- */
 const $ = (s, el=document) => el.querySelector(s);
+const $$ = (s, el=document) => [...el.querySelectorAll(s)];
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const yen = v => v==null||isNaN(v) ? '―' : Math.round(v).toLocaleString('ja-JP') + '円';
 const man = v => v==null||isNaN(v) ? '―' : Math.round(v/10000).toLocaleString('ja-JP') + '万円';
@@ -916,6 +917,21 @@ function drawNego(p){
     if (await saveProp(p, ['data'])){ toast('交渉ラインを消しました'); render(); }
   };
 }
+function drawDed(p){
+  const el = $('#dedCard'); if (!el) return;
+  const list = ((p.data||{}).deductions||[]).slice(), canEdit = EC.can('admin','manager'), v = sellerValue(p);
+  const row = (x,i) => `<tr><td><input data-k="label" data-i="${i}" value="${esc(x.label||'')}" placeholder="例：パワコン2台の交換"></td><td><input data-k="amount" data-i="${i}" value="${x.amount||''}" placeholder="円" style="width:120px"></td><td><input data-k="basis" data-i="${i}" value="${esc(x.basis||'')}" placeholder="例：〇〇社見積 2026/12/5"></td><td>${canEdit?`<button class="btn gray sm" data-del="${i}">削除</button>`:''}</td></tr>`;
+  el.innerHTML = `<h2>減額の根拠（売主様向け査定書に載ります）</h2>
+    <p class="muted">現地確認や見積で分かった、買取価格から差し引く費用を入れます。運営経費とパワコン等の交換費用は標準で計上済みなので、それ以外の費用（または標準より高くなる分）を入れてください。【根拠】に見積書・写真・点検記録などの出典を書くと、査定書に「出典」として載り、説得力が上がります。</p>
+    <table><tr><th>内容</th><th>金額（円・税抜）</th><th>根拠・出典</th><th></th></tr>${list.map(row).join('')}</table>
+    ${canEdit?`<div class="row" style="margin-top:8px"><button class="btn gray sm" id="dedAdd">＋行を追加</button><button class="btn sec sm" id="dedSave">保存</button><button class="btn sm" onclick="sellerDocForm('${p.id}')">売主様向け 査定書を作る</button></div>`:''}
+    <p class="muted" style="margin-top:6px">当社の査定額（税抜・取得費用込み）：<b>${yen(v.value)}</b>${v.ded?`（差し引き合計 ${man(v.ded)}）`:''}</p>`;
+  const collect = () => { $$('#dedCard input').forEach(inp => { const i = +inp.dataset.i, k = inp.dataset.k; list[i][k] = k==='amount' ? toNum(inp.value) : inp.value.trim(); }); };
+  const ad = $('#dedAdd'); if (ad) ad.onclick = () => { collect(); list.push({label:'',amount:null,basis:''}); p.data = Object.assign({}, p.data, {deductions:list}); drawDed(p); };
+  $$('#dedCard [data-del]').forEach(b => b.onclick = () => { collect(); list.splice(+b.dataset.del,1); p.data = Object.assign({}, p.data, {deductions:list}); drawDed(p); });
+  const sv = $('#dedSave'); if (sv) sv.onclick = async () => { collect(); p.data = Object.assign({}, p.data, {deductions: list.filter(x=>x.label||x.amount)});
+    if (await saveProp(p, ['data'])){ await log(p.id,'減額の根拠を保存',{n:p.data.deductions.length}); toast('保存しました'); drawDed(p); } };
+}
 function dAssess(b,p,a,canDecide){
   const cf = (a.cfAll||[]);
   b.innerHTML = `
@@ -925,6 +941,7 @@ function dAssess(b,p,a,canDecide){
     <p class="muted">利回りは取得総額（税抜）に対する値です。販売価格での利回りは「資料を出す」の資料に載ります。</p>
   </div>
   <div class="card" id="negoCard"></div>
+  <div class="card" id="dedCard"></div>
   <div class="card">
     <h2>振り分け</h2>
     <p>アプリの候補：${trackTag(a.candidate)}</p>
@@ -966,7 +983,7 @@ function dAssess(b,p,a,canDecide){
     ${cf.length?`<h3>年ごとの手取り（売値で買った場合の目安）</h3><div style="overflow:auto"><table><tr>${cf.map((c,i)=>`<th class="num">${i+1}年目</th>`).join('')}</tr><tr>${cf.map(c=>`<td class="num">${man(c)}</td>`).join('')}</tr></table></div>`:''}
     <p class="muted">前提は「判断基準の設定」で変えられます。法人税・土地の売却価値は含みません。</p>
   </div>`;
-  drawNego(p);
+  drawNego(p); drawDed(p);
   if (canDecide) $('#saveTrack').onclick = async () => {
     p.track = $('#trackSel').value; p.track_reason = $('#trackReason').value || null;
     p.track_decided_by = EC.me.full_name||EC.me.email; p.track_decided_at = new Date().toISOString();
@@ -1055,28 +1072,136 @@ async function dLog(b,p){
 /* ---------------- 資料を出す ---------------- */
 function dDocs(b,p,a){
   const canOut = EC.can('admin','manager');
-  b.innerHTML = `<div class="card"><h2>販売用の資料（段階別）</h2>
+  b.innerHTML = `<div class="card"><h2><span class="tag" style="background:#081f5c;color:#fff">売主様向け</span> 価格交渉用の査定書</h2>
+    <p class="muted">売主様に当社の提示価格と、その根拠（売電実績・運営経費・修繕費用・是正が必要な点・投資利回り）を数字で示す資料です。当社の販売価格・買主・社内の判断は載りません。減額の根拠は「査定・振り分け」の値引き交渉シミュレーションの下で入力できます。</p>
+    <button class="btn" ${canOut?'':'disabled'} onclick="sellerDocForm('${p.id}')">査定書を作る</button></div>
+  <div class="card"><h2><span class="tag" style="background:#0a8fe0;color:#fff">買主様向け</span> 販売用の資料（段階別）</h2>
     <p class="muted">早い段階ほど情報を伏せます。売主・仲介会社・当社の仕入れ値は、どの段階にも出ません。販売価格は「査定・振り分け」で設定した販売価格（税抜）を使います。${p.sale_price?'':'<b style="color:var(--bad)">販売価格が未設定です。</b>'}</p>
     <table><tr><th>段階</th><th>出す相手</th><th>出す情報</th><th></th></tr>
-    <tr><td>第1段階：物件紹介（1枚）</td><td>投資家・既存のお客様</td><td>都道府県・市町村、規模、FIT、販売価格、利回り、格付け</td><td><button class="btn sm" ${canOut?'':'disabled'} onclick="openDoc('${p.id}',1)">出す</button></td></tr>
-    <tr><td>第2段階：概要書</td><td>関心を示した方（秘密保持の後）</td><td>＋所在地、設備、売電実績、土地</td><td><button class="btn sm" ${canOut?'':'disabled'} onclick="openDoc('${p.id}',2)">出す</button></td></tr>
+    <tr><td>第1段階：物件紹介（A4・1枚）</td><td>投資家・既存のお客様</td><td>エリア、主要指標（設備・発電・FIT・収益性）、販売価格、格付け</td><td><button class="btn sm" ${canOut?'':'disabled'} onclick="openDoc('${p.id}',1)">出す</button></td></tr>
+    <tr><td>第2段階：概要書</td><td>関心を示した方（秘密保持の後）</td><td>＋所在地、設備、土地</td><td><button class="btn sm" ${canOut?'':'disabled'} onclick="openDoc('${p.id}',2)">出す</button></td></tr>
     <tr><td>第3段階：詳細資料</td><td>購入を検討する方</td><td>＋収支表、IRR、格付けの内訳、ReFort前後、リスク</td><td><button class="btn sm" ${canOut?'':'disabled'} onclick="openDoc('${p.id}',3)">出す</button></td></tr>
     </table>${canOut?'':'<p class="muted">社外向けの資料は部門長以上が出せます。</p>'}</div>
-  <div class="card"><h2>社内向け</h2><div class="row">
+  <div class="card"><h2><span class="tag" style="background:#c62828;color:#fff">社内用</span> 社内向け</h2><div class="row">
     <button class="btn sec" onclick="openDoc('${p.id}',0)">一次査定レポート</button>
     <button class="btn sec" onclick="showChatwork('${p.id}')">窓口への指示文（Chatwork用）</button></div></div>`;
 }
-function docShell(title, body){
+
+/* ---------------- 売主様向け：価格交渉用の査定書 ---------------- */
+function scaleGen(p, f){ const q = JSON.parse(JSON.stringify(p)), d = q.data;
+  ['annual_revenue','annual_kwh','gen_k1','gen_k2','gen_k3'].forEach(k=>{ if (toNum(d[k])) d[k] = toNum(d[k])*f; });
+  if (!toNum(d.annual_revenue) && !toNum(d.annual_kwh) && !d.gen_k1){ d.annual_kwh = toNum(d.kw_dc)*(S.expected_yield||1150)*f; }
+  return q; }
+function withRate(r, fn){ const o = S.irr_target; S.irr_target = r; try { return fn(); } finally { S.irr_target = o; } }
+function deductionsOf(p){ return ((p.data||{}).deductions||[]).filter(x=>toNum(x.amount)); }
+function sellerValue(p){ const a = assess(p), ded = deductionsOf(p).reduce((s,x)=>s+toNum(x.amount),0); return {a, ded, value: a.price6!=null ? a.price6 - ded : null}; }
+function sellerDocForm(id){
+  const p = PROPS.find(x=>x.id===id), d = p.data||{}, v = sellerValue(p);
+  if (v.value==null) return toast('売電（または発電量）・FIT単価・FIT終了が入ると作れます','warn');
+  const rawV = toNum(d.price) ? rawForTotal(p, v.value) : null;
+  const def = d.nego_price || (rawV ? Math.floor(rawV/100000)*100000 : '');
+  const until = new Date(Date.now()+30*864e5).toISOString().slice(0,10);
+  modal(`<h2>売主様向け 査定書を作る</h2>
+    <p class="muted">提示価格は、資料の売値と同じ税区分（${esc(d.price_tax||'税不明')}）で入れてください。初期値は${d.nego_price?'保存済みの交渉ライン':'当社の査定による価格の目安'}です。</p>
+    <div class="grid2">
+      <div class="field"><label>当社の提示価格（円）</label><input id="sdOffer" value="${def}"></div>
+      <div class="field"><label>査定の有効期限</label><input type="date" id="sdUntil" value="${until}"></div>
+      <div class="field"><label>宛名（売主様）</label><input id="sdTo" value="${esc(d.seller||'')}"></div>
+      <div class="field"><label>査定担当</label><input id="sdBy" value="${esc(EC.me.full_name||'')}"></div>
+    </div>
+    <div class="field" style="margin-top:8px"><label>売主様へのひとこと（任意）</label><textarea id="sdMsg" placeholder="例：現地確認でパワコンの劣化が見られたため、交換費用を反映しています。"></textarea></div>
+    <p class="muted">減額の根拠：${deductionsOf(p).length ? deductionsOf(p).map(x=>esc(x.label)+' '+man(toNum(x.amount))).join('、') : '未入力（「査定・振り分け」で追加できます）'}</p>
+    <div class="row" style="margin-top:10px"><button class="btn" id="sdGo">査定書を出す</button><button class="btn gray" onclick="closeModal()">閉じる</button></div>`);
+  $('#sdGo').onclick = () => {
+    const o = {offer: toNum($('#sdOffer').value), until: $('#sdUntil').value, to: $('#sdTo').value.trim(), by: $('#sdBy').value.trim(), msg: $('#sdMsg').value.trim()};
+    const w = window.open('', '_blank'); if (!w) return toast('ポップアップを許可してください','warn');
+    w.document.write(docShell('査定書_'+shortId(p.id), sellerBody(p, o), 'seller')); w.document.close();
+    log(p.id, '売主様向け査定書を出力', {offer: o.offer}); closeModal();
+  };
+}
+function sellerBody(p, o){
+  const d = p.data||{}, v = sellerValue(p), a = v.a, basis = d.price_tax || '税別';
+  const raw = toNum(d.price), rawV = raw ? rawForTotal(p, v.value) : null;
+  const pvFit = a.price6Fit, pvPost = a.price6 - a.price6Fit;
+  const opexTot = a.opex * (a.years||0);
+  const simple = a.rev!=null && a.years!=null ? a.rev*(S.base_rate||0.5)*((S.rank_coef||{})[a.rank||'B']||1)*a.years : null;
+  const sens = [0.95,1,1.05].map(f => [0.05,0.06,0.07].map(r => withRate(r, () => { const q = scaleGen(p, f), aa = assess(q); return aa.price6!=null ? aa.price6 - v.ded : null; })));
+  const toRaw = t => raw && t!=null ? rawForTotal(p, t) : t;
+  const done = PROPS.filter(x => x.result && x.result.snapshot && x.result.snapshot.finalRatio!=null && x.id!==p.id);
+  const mkt = done.length >= 3 ? done.reduce((s,x)=>s+x.result.snapshot.finalRatio,0)/done.length : null;
+  const items = [];
+  if (a.gap!=null && a.gap > 0.05 && !a.revEstimated) items.push(['発電量が地域の目安を下回っています', `実績 ${num(a.yield)}kWh/kW（関東の目安 ${num(S.yield_low||1100)}〜${num(S.yield_high||1300)}kWh/kW）。売電収入はこの実績のまま見込んでいます。`]);
+  if (a.years!=null && a.years < 10) items.push(['FITの残り期間が短くなっています', `残り${a.years.toFixed(1)}年（${esc(d.fit_end)}まで）。FIT期間中に得られる売電収入が限られます。`]);
+  if (a.pcs) items.push(['パワコンなどの交換費用', `運転開始から${d.interconnection_date?Math.max(0,new Date().getFullYear()-Number(String(d.interconnection_date).slice(0,4))):'―'}年がたっており、交換・修繕の費用 ${man(a.pcs)} を見込んでいます。`]);
+  deductionsOf(p).forEach(x => items.push([x.label, `${man(toNum(x.amount))}${x.basis?'（'+esc(x.basis)+'）':''}`]));
+  (a.problems||[]).forEach(x => items.push([x, '確認の結果、問題が見つかっています。']));
+  const ck = p.checks||{}, nt = ck._notes||{};
+  const evid = (S.check_items||[]).filter(i => ck[i.id]==='確認済' || ck[i.id]==='問題あり').map(i => `${esc(i.label)}${nt[i.id]?'（'+esc(nt[i.id])+'）':''}`);
+  const diff = raw && o.offer ? raw - o.offer : null;
+  return docTop('seller') + `<h1>太陽光発電所 査定書（ご売却価格のご提案）</h1>
+  <div class="sub"><b style="color:#14233a">${esc(d.address||[d.prefecture,d.city].filter(Boolean).join(''))}</b>${(d.facility_ids||[]).length?'（設備ID '+esc(d.facility_ids.join('、'))+'）':''}<br>査定番号 ${shortId(p.id)}-${new Date().toISOString().slice(0,10).replace(/-/g,'')}　｜　${o.to?esc(o.to)+' 様　｜　':''}作成日 ${new Date().toLocaleDateString('ja-JP')}　｜　有効期限 ${esc(o.until||'')}　｜　査定担当 ${esc(o.by||'')}</div>
+  <div class="box avoid"><div style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+    <div><div class="note">当社の提示価格（${esc(basis)}）</div><b class="v">${o.offer?yen(o.offer):'―'}</b></div>
+    <div><div class="note">ご提示の売値（${esc(basis)}）</div><b style="font-size:14px">${yen(raw)}</b></div>
+    ${diff!=null?`<div><div class="note">差額</div><b style="font-size:14px;color:#c62828">${yen(diff)}（${pct(diff/raw)}）</b></div>`:''}
+  </div>${o.msg?`<div class="note" style="margin-top:4px;color:#14233a">${esc(o.msg)}</div>`:''}</div>
+  <h2>主要指標（ご提供いただいた資料と現地確認による）</h2>${keyGridHTML(p, a, null)}
+  <div class="grid2" style="margin-top:6px">
+  <div class="avoid"><h2>価格の根拠（収益の積み上げ・税抜）</h2><table>
+    <tr><th>FIT残り期間の売電収入</th><td class="num">${yen(a.totFit)}</td></tr>
+    <tr class="minus"><th>運営経費（O&amp;M・電気主任技術者・保険・税など）</th><td class="num">－${yen(opexTot)}</td></tr>
+    <tr class="minus"><th>パワコン等の交換・修繕費用</th><td class="num">－${yen(a.pcs)}</td></tr>
+    <tr><th>FIT期間の手取り見込み</th><td class="num">${yen(a.netFit)}</td></tr>
+    <tr><th>現在価値（投資利回り${pct(S.irr_target,0)}で割り戻し）</th><td class="num">${yen(pvFit)}</td></tr>
+    <tr><th>＋ FIT終了後${S.post_fit_years}年の価値（${S.post_fit_price}円/kWh）</th><td class="num">${yen(pvPost)}</td></tr>
+    ${deductionsOf(p).map(x=>`<tr class="minus"><th>－ ${esc(x.label)}</th><td class="num">－${yen(toNum(x.amount))}</td></tr>`).join('')}
+    <tr class="tot"><th>当社の査定額（税抜・取得費用込み）</th><td class="num">${yen(v.value)}</td></tr>
+    ${rawV?`<tr class="tot"><th>売値に直した査定額（${esc(basis)}）</th><td class="num">${yen(rawV)}</td></tr>`:''}
+  </table>
+  <div class="note">劣化 年${pct(S.degradation,1)}、運営経費 年${man(a.opex)}、交換費用は${S.pcs_year}年目に計上。法人税・土地の売却価値は含みません。</div></div>
+  <div class="avoid"><h2>査定額の幅（発電量 × 投資利回り）</h2><table>
+    <tr><th style="width:34%">発電量＼利回り</th><th>5%</th><th>6%</th><th>7%</th></tr>
+    ${['実績の95%','実績どおり','実績の105%'].map((l,i)=>`<tr><th>${l}</th>${sens[i].map((x,j)=>`<td class="num"${i===1&&j===1?' style="font-weight:700;background:#e6f2ff"':''}>${man(toRaw(x))}</td>`).join('')}</tr>`).join('')}
+  </table><div class="note">売値と同じ税区分（${esc(basis)}）に直した金額です。</div>
+  <h2>別の方法での確認</h2><table>
+    <tr><th>年間売電 × 掛け率 × FIT残り年数（簡易法）</th><td class="num">${man(toRaw(simple))}</td></tr>
+    ${mkt!=null?`<tr><th>当社の成約実績（${done.length}件）の価格比率の平均 ${pct(mkt)} を当てはめた価格</th><td class="num">${man(toRaw(a.totFit*mkt))}</td></tr>`:''}
+  </table></div></div>
+  ${items.length?`<h2>価格に反映した点</h2><table>${items.map(([k,x])=>`<tr><th>${esc(k)}</th><td>${x}</td></tr>`).join('')}</table>`:''}
+  ${evid.length?`<div class="note" style="margin-top:6px"><b>確認した資料・事項：</b>${evid.join('、')}</div>`:''}
+  <div class="foot">本書は、ご提供いただいた資料と当社の現地確認・基準にもとづき、当社が買い取る場合の価格とその根拠をお示しするものです。不動産鑑定評価書ではありません。前提となる資料（売電明細・設備・土地・認定）の内容が異なる場合、提示価格は変わります。有効期限 ${esc(o.until||'')}。　株式会社アースコム</div>`;
+}
+const AUD = {
+  internal:{label:'社内用・社外秘', sub:'この資料は社外に出さないでください', color:'#c62828'},
+  seller:{label:'売主様向け', sub:'ご売却価格のご提案と、その根拠', color:'#081f5c'},
+  buyer:{label:'買主様向け', sub:'ご購入をご検討の皆さまへ', color:'#0a8fe0'}
+};
+function docShell(title, body, aud){
+  const A = AUD[aud||'buyer'];
   return `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>${esc(title)}</title><style>
-  body{font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;color:#1d2a33;margin:0;padding:28px 36px;font-size:12.5px}
-  h1{font-size:20px;margin:0 0 4px;color:#081f5c} .sub{color:#5f7189;margin-bottom:16px}
-  h2{font-size:14px;border-left:4px solid #19c3f0;padding-left:8px;margin:18px 0 8px;color:#0b3a8f}
-  .logo{display:flex;align-items:center;gap:10px;margin-bottom:14px;padding-bottom:10px;border-bottom:3px solid #0b5bd3} .logo img{width:40px;height:40px;border-radius:8px} .logo b{font-style:italic;color:#081f5c;font-size:16px} .logo span{display:block;font-size:10px;color:#5f7189;letter-spacing:.2em}
-  table{border-collapse:collapse;width:100%} th,td{border:1px solid #d5dde2;padding:6px 8px;text-align:left} th{background:#eef5fd;width:30%}
-  td.num{text-align:right} .big{display:flex;gap:10px;margin:10px 0} .big div{flex:1;border:1px solid #d5dde2;border-radius:8px;padding:10px} .big b{display:block;font-size:18px;color:#0b5bd3}
-  .foot{margin-top:22px;color:#5b6b76;font-size:11px;border-top:1px solid #d5dde2;padding-top:8px} .pb{page-break-after:always}
-  @media print{.noprint{display:none} body{padding:10mm}}
-  </style></head><body><div class="noprint" style="margin-bottom:12px"><button onclick="print()">印刷・PDFで保存</button></div><div class="logo"><img src="${APP_ICON}"><div><b>EARTHCOM SECONDARY HUB</b><span>株式会社アースコム</span></div></div>${body}</body></html>`;
+  @page{size:A4 portrait;margin:9mm}
+  *{box-sizing:border-box}
+  body{font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;color:#14233a;margin:0;padding:20px 26px;font-size:10.5px;line-height:1.4}
+  h1{font-size:17px;margin:0 0 2px;color:#081f5c} .sub{color:#5f7189;margin-bottom:8px;font-size:10px}
+  h2{font-size:11.5px;border-left:4px solid #19c3f0;padding-left:7px;margin:8px 0 4px;color:#0b3a8f}
+  .top{display:flex;align-items:center;gap:10px;padding-bottom:7px;border-bottom:3px solid #0b5bd3;margin-bottom:8px}
+  .top img{width:34px;height:34px;border-radius:7px} .top b{font-style:italic;color:#081f5c;font-size:14px} .top span{display:block;font-size:9px;color:#5f7189;letter-spacing:.2em}
+  .aud{margin-left:auto;text-align:right} .aud em{display:inline-block;font-style:normal;font-weight:700;font-size:12px;color:#fff;background:${A.color};padding:3px 12px;border-radius:4px;letter-spacing:.08em} .aud small{display:block;font-size:9px;color:#5f7189;margin-top:2px}
+  table{border-collapse:collapse;width:100%} th,td{border:1px solid #d5dde8;padding:2.5px 6px;text-align:left;vertical-align:top} th{background:#eef5fd;width:38%;font-weight:600}
+  td.num{text-align:right;white-space:nowrap} tr.tot td,tr.tot th{background:#e6f2ff;font-weight:700} tr.minus td.num{color:#c62828}
+  .big{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0} .big div{border:1px solid #d5dde8;border-radius:6px;padding:6px 8px;font-size:10px;color:#5f7189} .big b{display:block;font-size:15px;color:#0b5bd3;margin-top:1px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px} .grid2 table th{width:44%} .grid2>table{margin:0}
+  .g{background:#081f5c!important;color:#fff;text-align:left} 
+  .note{font-size:9.5px;color:#5f7189;margin-top:3px} .box{border:2px solid #0b5bd3;border-radius:8px;padding:6px 10px;margin:6px 0;background:#f5f9ff} .box b.v{font-size:20px;color:#081f5c}
+  .foot{margin-top:10px;color:#5f7189;font-size:9px;border-top:1px solid #d5dde8;padding-top:5px} .pb{page-break-after:always}
+  .wm{position:fixed;inset:0;display:${aud==='internal'?'flex':'none'};align-items:center;justify-content:center;pointer-events:none;font-size:80px;font-weight:800;color:rgba(198,40,40,.06);transform:rotate(-25deg)}
+  @media print{.noprint{display:none} body{padding:0} .avoid{break-inside:avoid}}
+  </style></head><body><div class="wm">社外秘</div><div class="noprint" style="margin-bottom:10px"><button onclick="print()">印刷・PDFで保存</button> <span style="font-size:11px;color:#5f7189">A4縦1枚に収まるように調整しています</span></div>
+  ${body}</body></html>`;
+}
+function docTop(aud){ const A = AUD[aud]; return `<div class="top"><img src="${APP_ICON}"><div><b>EARTHCOM SECONDARY HUB</b><span>株式会社アースコム</span></div><div class="aud"><em>${A.label}</em><small>${A.sub}</small></div></div>`; }
+function keyGridHTML(p, a, b){
+  return `<div class="grid2">${keyRows(p,a,b).map(([g,rows])=>`<table class="avoid"><tr><th colspan="2" class="g">${g}</th></tr>${rows.map(([l,v])=>`<tr><th>${l}</th><td>${v}</td></tr>`).join('')}</table>`).join('')}</div>`;
 }
 function buyerView(p){
   // 買主目線：販売価格で買った場合
@@ -1087,10 +1212,10 @@ function stageBody(p, stage){
   const d = p.data||{}, a = assess(p), b = buyerView(p);
   const rank = a.rank ? a.rank+'ランク' : '査定中';
   const prev = [d.prefecture, (d.city||'').replace(/(郡).*/,'$1')].filter(Boolean).join(' ');
-  let h = `<h1>${stage===1?'太陽光発電所 物件紹介':stage===2?'太陽光発電所 物件概要書':'太陽光発電所 詳細資料'}</h1>
+  let h = docTop('buyer') + `<h1>${stage===1?'太陽光発電所 物件紹介':stage===2?'太陽光発電所 物件概要書':'太陽光発電所 詳細資料'}</h1>
   <div class="sub">物件番号 ${shortId(p.id)}　｜　株式会社アースコム　｜　${new Date().toLocaleDateString('ja-JP')}</div>
   <div class="big"><div>販売価格（税抜）<b>${p.sale_price?oku(p.sale_price):'ご相談'}</b></div><div>表面／実質利回り<b>${b.surface?pct(b.surface):'―'}／${b.netYield?pct(b.netYield):'―'}</b></div><div>FIT終了<b>${esc(d.fit_end||'―')}</b></div><div>当社格付け<b>${rank}</b></div></div>
-  <h2>主要指標</h2><table>${keyTableHTML(p, a, b)}</table>
+  <h2>主要指標</h2>${keyGridHTML(p, a, b)}
   <h2>物件の概要</h2><table>
   <tr><th>所在地</th><td>${stage===1?esc(prev||'―'):esc(d.address||prev)}</td></tr>
   <tr><th>区分</th><td>${esc(d.voltage||'―')}${d.lots?'（'+d.lots+'区画）':''}</td></tr>`;
@@ -1118,7 +1243,7 @@ function stageBody(p, stage){
 }
 function internalBody(p){
   const d=p.data||{}, a=assess(p);
-  return `<h1>一次査定レポート（社内用）</h1><div class="sub">${esc(p.name)}　${shortId(p.id)}　${new Date().toLocaleDateString('ja-JP')}　作成：${esc(EC.me.full_name||EC.me.email)}</div>
+  return docTop('internal') + `<h1>一次査定レポート</h1><div class="sub">${esc(p.name)}　${shortId(p.id)}　${new Date().toLocaleDateString('ja-JP')}　作成：${esc(EC.me.full_name||EC.me.email)}</div>
   <h2>結論</h2><p>アプリの候補：<b>${esc(a.candidate)}</b>${p.track!=='未判定'?'　／　決定：<b>'+esc(p.track)+'</b>（'+esc(p.track_reason||'')+'）':''}</p><ul>${a.reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
   ${a.warnings.length?`<h2>注意点</h2><ul>${a.warnings.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
   <h2>物件</h2><table>${ALL_FIELDS.filter(([k])=>d[k]!=null&&d[k]!=='').map(([k,l])=>`<tr><th>${esc(l)}</th><td>${esc(Array.isArray(d[k])?d[k].join('、'):d[k])}</td></tr>`).join('')}</table>
@@ -1139,7 +1264,7 @@ function openDoc(id, stage){
   if (stage>0 && !p.sale_price && !confirm('販売価格が未設定です。「ご相談」と表示して出しますか？')) return;
   const w = window.open('', '_blank'); if (!w) return toast('ポップアップを許可してください','warn');
   const title = stage===0 ? '一次査定レポート_'+p.name : ['','物件紹介','概要書','詳細資料'][stage]+'_'+shortId(p.id);
-  w.document.write(docShell(title, stage===0 ? internalBody(p) : stageBody(p, stage))); w.document.close();
+  w.document.write(docShell(title, stage===0 ? internalBody(p) : stageBody(p, stage), stage===0?'internal':'buyer')); w.document.close();
   log(p.id, stage===0?'一次査定レポートを出力':`第${stage}段階の資料を出力`);
 }
 function showChatwork(id){
@@ -1474,7 +1599,7 @@ function renderStock(m){
   $('#bulk').onclick = () => {
     const ids=[...document.querySelectorAll('.stk:checked')].map(x=>x.value); if (!ids.length) return toast('物件を選んでください','warn');
     const w = window.open('','_blank'); if (!w) return toast('ポップアップを許可してください','warn');
-    w.document.write(docShell('物件紹介', ids.map((id,i)=>`<div class="${i<ids.length-1?'pb':''}">${stageBody(PROPS.find(p=>p.id===id),1)}</div>`).join(''))); w.document.close();
+    w.document.write(docShell('物件紹介', ids.map((id,i)=>`<div class="${i<ids.length-1?'pb':''}">${stageBody(PROPS.find(p=>p.id===id),1)}</div>`).join(''), 'buyer')); w.document.close();
   };
 }
 
