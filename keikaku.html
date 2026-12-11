@@ -277,6 +277,22 @@ main{padding:26px 30px 120px;max-width:1220px;width:100%}
 .paper{background:var(--card);border:1px solid var(--rule-2);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow)}
 .paperhead{display:flex;align-items:center;gap:10px;margin-bottom:10px;color:var(--navy)}
 .paperpages{display:flex;flex-direction:column;gap:14px}
+.fixbanner{border:2px solid var(--shu);background:#FFF4F1;border-radius:8px;padding:14px 16px;margin:12px 0}
+.fixbanner .fx-h{display:flex;align-items:center;gap:8px;color:var(--shu);font-size:15px}
+.fixbanner .fx-lead{margin:6px 0 8px;font-size:13px}
+.fixbanner ul,.fixseal ul{margin:0;padding:0;list-style:none}
+.fixbanner li,.fixseal li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0;border-top:1px dashed #F0C8BD}
+.fx-item{font-weight:600}
+.fx-ba s{color:#8A8A8A}
+.fx-ba b{color:var(--shu);font-size:15px}
+.fx-arrow{margin:0 6px;color:var(--shu)}
+.fx-note{font-size:12px}
+.fixseal{background:var(--shu);color:#fff;border-radius:6px 6px 0 0;padding:9px 14px;margin-top:14px;font-size:13px}
+.fixseal li{border-top-color:rgba(255,255,255,.35)}
+.fixseal .pagetag{color:#fff;border-color:rgba(255,255,255,.6)}
+.fixseal .fx-ba s{color:#FFD9CF}.fixseal .fx-ba b,.fixseal .fx-arrow{color:#fff}.fixseal .fx-note{color:#FFE8E2}
+canvas.paperpage.fixed{border:2px solid var(--shu);border-top:none;border-radius:0 0 4px 4px}
+.fxdot{margin-left:auto;font-size:10px;font-weight:700;color:#fff;background:var(--shu);border-radius:9px;padding:1px 7px;flex-shrink:0}
 .paperpage{display:block;border:1px solid var(--rule);border-radius:4px;cursor:zoom-in;background:#fff}
 .paperzoom{position:fixed;inset:0;z-index:9999;background:rgba(10,18,32,.88);overflow:auto;padding:52px 16px 24px;text-align:center}
 .paperzoom canvas{max-width:none;width:min(1600px,160vw);height:auto;background:#fff}
@@ -962,7 +978,7 @@ const CFG = {
   SUPABASE_KEY : 'sb_publishable_yAUGrTJjqg56S16D7BI2oQ_pbt1olLa',
   BUCKET       : 'keikaku',
   APP_ID       : 'keikaku',
-  APP_VERSION  : '2.9',
+  APP_VERSION  : '3.0',
   // 紙面表示：印刷用の経営計画書PDF（Supabase Storage の keikaku バケット内）
   PAPER_PDF    : 'paper/19.pdf',
   // 経営コンパスAI：共通のAI中継（APIキーはEdge Function側。HTMLには書かない）
@@ -1127,7 +1143,7 @@ function drawWatermark() {
    データ読み込み
    ============================================================ */
 async function loadAll() {
-  const [tabs, secs, reads, notes, rels, acks, sync, updates, seen, links, catalog, paper] = await Promise.all([
+  const [tabs, secs, reads, notes, rels, acks, sync, updates, seen, links, catalog, paper, fixes] = await Promise.all([
     sbGet('kk_tabs',     'select=*&order=sort_order'),
     sbGet('kk_sections', 'select=id,source,tab_id,parent_id,level,title,path,sort_order,body_html,body_text,page_no,updated_at&deleted_at=is.null&order=tab_id,sort_order'),
     sbGet('kk_reads',    `select=section_id&user_email=eq.${encodeURIComponent(S.me.email)}`),
@@ -1139,8 +1155,10 @@ async function loadAll() {
     sbGet('kk_manual_seen', `select=version&user_email=eq.${encodeURIComponent(S.me.email)}`).catch(()=>[]),
     sbGet('kk_policy_links', 'select=*&order=policy_key,sort_order,id').catch(()=>[]),
     loadCatalog(),
-    sbGet('kk_paper_pages', `select=*&term=eq.${CFG.TERM}&order=page_from`).catch(()=>[])
+    sbGet('kk_paper_pages', `select=*&term=eq.${CFG.TERM}&order=page_from`).catch(()=>[]),
+    sbGet('kk_paper_fixes', `select=*&term=eq.${CFG.TERM}&order=page,id`).catch(()=>[])
   ]);
+  S.fixes = fixes || [];
   S.paperRows = paper || [];
   S.paper = Object.fromEntries(S.paperRows.map(r => [polKey(r.policy_key), r]));
   S.links   = links || [];
@@ -1259,6 +1277,39 @@ function bindRelApps(scope, sectionId) {
    ============================================================ */
 const paperPdfPage = p => Math.floor(p / 2) + 1;
 function paperFor(title) { return S.paper?.[polKey(title)] || null; }
+/* ------------------------------------------------------------
+   紙面の訂正：印刷済みのPDFは直せないので、変わった箇所を
+   紙面の上（赤い帯）とページの直前（訂正シール）で知らせる
+   ------------------------------------------------------------ */
+function fixesFor(title) { const k = polKey(title); return (S.fixes || []).filter(f => polKey(f.policy_key) === k); }
+function fixLine(f) {
+  return `<li><span class="pagetag">P.${esc(f.page ?? '—')}</span>
+    <span class="fx-item">${esc(f.item || '')}</span>
+    <span class="fx-ba">${f.before_text ? `<s>${esc(f.before_text)}</s>` : ''}<span class="fx-arrow">→</span><b>${esc(f.after_text || '')}</b></span>
+    ${f.note ? `<span class="muted fx-note">（${esc(f.note)}）</span>` : ''}</li>`;
+}
+function fixBanner(list) {
+  if (!list.length) return '';
+  const rel = list.map(f => S.releases.find(r => r.id === f.release_id)).filter(Boolean)[0];
+  return `<div class="fixbanner">
+    <div class="fx-h">${IC(ICONS.bell,18)}<b>紙面（印刷版）から変更があります（${list.length}件）</b>
+      ${rel ? `<span class="badge required" style="margin-left:6px">訂正票 Rev.${rel.rev}</span>` : ''}</div>
+    <p class="fx-lead">紙面の画像は印刷したときのままです。<b>下の赤字の内容が最新（正）</b>です。お手元の手帳も書き換えてください。</p>
+    <ul>${list.map(fixLine).join('')}</ul>
+    ${rel ? `<button class="btn ghost sm" data-go="corr">訂正票を開く</button>` : ''}
+  </div>`;
+}
+/** 紙面の各ページの直前に「訂正シール」を置く。PDF1ページ＝見開き（手帳 2n-2・2n-1） */
+function fixSeal(list, pdfPage) {
+  const pages = [2 * pdfPage - 2, 2 * pdfPage - 1];
+  const hit = list.filter(f => pages.includes(+f.page));
+  if (!hit.length) return null;
+  const d = document.createElement('div');
+  d.className = 'fixseal';
+  d.innerHTML = `<b>訂正あり（手帳 P.${[...new Set(hit.map(f => f.page))].join('・')}）</b>　紙面のこのページは以下のとおり読み替えてください
+    <ul>${hit.map(fixLine).join('')}</ul>`;
+  return d;
+}
 /** 原本に見出しが無く、紙にだけある章（事業年度計画・カレンダーなど）を目次に差し込む */
 function addPaperOnlyTabs() {
   const extras = (S.paperRows || []).filter(r => r.extra);
@@ -1303,7 +1354,7 @@ function paperBlock(row) {
     <div class="paperpages protect" id="paperpages"><p class="muted">紙面を読み込んでいます…</p></div>
   </div>`;
 }
-async function renderPaper(box, from, to) {
+async function renderPaper(box, from, to, fixes) {
   try {
     const doc = await paperDoc();
     const p1 = paperPdfPage(from), p2 = Math.min(paperPdfPage(to), doc.numPages);
@@ -1317,6 +1368,8 @@ async function renderPaper(box, from, to) {
       const cv = document.createElement('canvas');
       cv.width = vp.width; cv.height = vp.height; cv.className = 'paperpage'; cv.dataset.n = n;
       cv.style.width = '100%';
+      const seal = fixes && fixes.length ? fixSeal(fixes, n) : null;
+      if (seal) { box.appendChild(seal); cv.classList.add('fixed'); }
       box.appendChild(cv);
       await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
       cv.onclick = () => zoomPaper(n);
@@ -1344,8 +1397,10 @@ async function zoomPaper(n) {
 function viewPaperTab(v, t) {
   v.innerHTML = `<div class="eyebrow">章（紙面のみ）</div>
     <div class="sectitle"><h2>${esc(t.title)}</h2></div>
+    ${fixBanner(fixesFor(t.title))}
     ${paperBlock(t.paper)}`;
-  renderPaper($('#paperpages'), t.paper.page_from, t.paper.page_to);
+  wire(v);
+  renderPaper($('#paperpages'), t.paper.page_from, t.paper.page_to, fixesFor(t.title));
 }
 
 function latestVer() { return S.updates[0]?.version || CFG.APP_VERSION; }
@@ -1367,7 +1422,7 @@ function updateCorrBadge() {
 
 function renderRail() {
   $('#tabs').innerHTML = S.tabs.filter(t => t.source !== 'rules').map(t =>
-    `<button class="tab" data-tab="${esc(t.id)}">${chapIcon(t.title)}<span>${esc(t.title.trim())}</span></button>`).join('');
+    `<button class="tab" data-tab="${esc(t.id)}">${chapIcon(t.title)}<span>${esc(t.title.trim())}</span>${fixesFor(t.title).length ? '<span class="fxdot" title="紙面から変更あり">訂正</span>' : ''}</button>`).join('');
   const nav = (id, icon, label, extra='') => { const b = $('#' + id); if (b) b.innerHTML = `${IC(ICONS[icon])}<span class="l">${label}</span>${extra}`; };
   nav('nav-home',  'home', 'ダッシュボード');
   nav('nav-corr',  'bell', '訂正票', '<span class="n" id="corrn" style="display:none">0</span>');
@@ -1596,6 +1651,8 @@ async function viewSection(v) {
     </div>
     ${relAppsBlock(linksFor(secTitles(s)), (String(s.path||'').split(' > ')[0] || s.title).trim())}
 
+    ${s.level === 1 ? fixBanner(fixesFor(S.tabs.find(x => x.id === s.tab_id)?.title || s.title)) : ''}
+
     ${(() => { const pr = s.level === 1 ? paperFor(S.tabs.find(x => x.id === s.tab_id)?.title || s.title) : null;
       return pr ? `<div class="viewsw" id="viewsw"><button class="on" data-mode="paper">紙面で見る</button><button data-mode="text">テキストで読む（検索・用語リンク）</button></div>
         ${paperBlock(pr)}` : ''; })()}
@@ -1649,7 +1706,8 @@ async function viewSection(v) {
     };
     $$('#viewsw button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
     setMode(lsGet('kk_viewmode', 'paper'));
-    renderPaper($('#paperpages'), +$('#paper').dataset.from, +$('#paper').dataset.to);
+    renderPaper($('#paperpages'), +$('#paper').dataset.from, +$('#paper').dataset.to,
+      fixesFor(S.tabs.find(x => x.id === s.tab_id)?.title || s.title));
   }
   $('#secai').onclick = () => openChat({ sec:s });
   $('#quizgo').onclick = () => startQuiz(s, $('#quizbox'));
@@ -1729,7 +1787,9 @@ function relCard(r, cs) {
     </div>
     <div class="body">
       ${r.note ? `<p style="margin:0 0 14px">${esc(r.note)}</p>` : ''}
-      ${cs.map(c => `
+      ${(() => { const fx = (S.fixes || []).filter(f => f.release_id === r.id);
+        return fx.length ? `<div class="fixbanner" style="margin:0 0 14px"><div class="fx-h"><b>手帳の書き換え箇所</b></div><ul>${fx.map(f => fixLine({ ...f, item: (f.policy_key + '　' + (f.item || '')) })).join('')}</ul></div>` : ''; })()}
+      ${cs.filter(c => !(S.fixes || []).some(f => f.release_id === r.id)).map(c => `
         <div class="diff">
           <div class="h">
             <span>${esc(c.section_title||'')}</span>
@@ -2179,6 +2239,25 @@ async function viewAdmin(v) {
       <button class="btn shu" id="publish">訂正票を発行する</button>
     </div>
 
+    <div class="card" id="fixadmin">
+      <div class="eyebrow">紙面の訂正（印刷版との違い）</div>
+      <p class="muted" style="margin:0 0 12px">印刷済みの紙面PDFは直せないため、ここに登録した訂正を、方針の紙面の上（赤い帯）と該当ページの直前（訂正シール）に表示します。
+        チェックを入れて上の「訂正票を発行する」を押すと、訂正票にも載ります。</p>
+      <div id="fixlist"></div>
+      <div style="display:grid;grid-template-columns:2fr 80px 2fr;gap:10px;margin-top:12px">
+        <div class="field"><label>方針名</label><input type="text" id="fxpol" list="fxpols" placeholder="例：教育に関する方針">
+          <datalist id="fxpols">${S.tabs.filter(t => t.source !== 'rules').map(t => `<option value="${esc(t.title.trim())}">`).join('')}</datalist></div>
+        <div class="field"><label>手帳P.</label><input type="number" id="fxpage"></div>
+        <div class="field"><label>箇所</label><input type="text" id="fxitem" placeholder="例：２．義務教育　クレーム勉強会の対象者"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 2fr;gap:10px">
+        <div class="field"><label>変更前（紙面）</label><input type="text" id="fxbefore"></div>
+        <div class="field"><label>変更後（正）</label><input type="text" id="fxafter"></div>
+        <div class="field"><label>理由・補足（任意）</label><input type="text" id="fxnote"></div>
+      </div>
+      <button class="btn ghost" id="fxadd">訂正を登録する</button>
+    </div>
+
     <div class="card">
       <div class="eyebrow">反映状況</div>
       <table class="adm">
@@ -2233,6 +2312,7 @@ async function viewAdmin(v) {
   $('#publish').onclick = publishRelease;
   $('#savepages').onclick = savePages;
   renderLinkAdmin();
+  renderFixAdmin();
 }
 
 /* 管理：方針 × 関連アプリ */
@@ -2295,10 +2375,39 @@ function renderLinkAdmin() {
   };
 }
 
+function renderFixAdmin() {
+  const box = $('#fixlist'); if (!box) return;
+  const list = S.fixes || [];
+  box.innerHTML = list.length ? list.map(f => `
+    <label class="chkrow">
+      ${f.release_id ? '<span class="badge required" style="font-size:10px">発行済</span>' : `<input type="checkbox" class="pfx" value="${f.id}" style="margin-top:5px">`}
+      <span style="flex:1"><b>${esc(f.policy_key)}</b>　P.${esc(f.page ?? '—')}　${esc(f.item || '')}<br>
+        <s class="muted">${esc(f.before_text || '')}</s> → <b style="color:var(--shu)">${esc(f.after_text || '')}</b>
+        ${f.note ? `<span class="muted">（${esc(f.note)}）</span>` : ''}</span>
+      <button class="btn ghost sm" data-delfix="${f.id}">削除</button>
+    </label>`).join('') : '<p class="muted" style="margin:0">登録された訂正はありません。</p>';
+  box.querySelectorAll('[data-delfix]').forEach(b => b.onclick = async e => {
+    e.preventDefault();
+    const id = +b.dataset.delfix;
+    try { await sb('kk_paper_fixes?id=eq.' + id, { method:'DELETE' }); S.fixes = S.fixes.filter(f => f.id !== id); renderFixAdmin(); renderRail(); toast('削除しました'); }
+    catch { toast('削除できませんでした'); }
+  });
+  $('#fxadd').onclick = async () => {
+    const row = { term: CFG.TERM, policy_key: $('#fxpol').value.trim(), page: +$('#fxpage').value || null,
+      item: $('#fxitem').value.trim() || null, before_text: $('#fxbefore').value.trim() || null,
+      after_text: $('#fxafter').value.trim() || null, note: $('#fxnote').value.trim() || null, created_by: S.me.email };
+    if (!row.policy_key || !row.after_text) return toast('方針名と変更後を入力してください');
+    try { const r = await sbPost('kk_paper_fixes', [row]); S.fixes.push(r[0] || row); renderFixAdmin(); renderRail(); toast('登録しました');
+      ['#fxpage','#fxitem','#fxbefore','#fxafter','#fxnote'].forEach(q => $(q).value = ''); }
+    catch { toast('登録できませんでした。通信を確認してください。'); }
+  };
+}
+
 async function publishRelease() {
   const ids = $$('.chg:checked').map(c => +c.value);
+  const fxIds = $$('.pfx:checked').map(c => +c.value);
   const title = $('#rtitle').value.trim();
-  if (!ids.length) return toast('発行する変更を選んでください');
+  if (!ids.length && !fxIds.length) return toast('発行する変更か紙面の訂正を選んでください');
   if (!title)      return toast('訂正票の見出しを入力してください');
   const rev = S.releases.reduce((m,r)=>Math.max(m,r.rev),0) + 1;
   try {
@@ -2308,7 +2417,8 @@ async function publishRelease() {
       due_date:$('#rdue').value||null,
       published_by:S.me.email
     }]);
-    await sbPatch('kk_changes', `id=in.(${ids.join(',')})`, { release_id:r.id });
+    if (ids.length)   await sbPatch('kk_changes', `id=in.(${ids.join(',')})`, { release_id:r.id });
+    if (fxIds.length) await sbPatch('kk_paper_fixes', `id=in.(${fxIds.join(',')})`, { release_id:r.id });
     toast(`Rev.${rev} を発行しました`);
     await loadAll();
     go('admin');
