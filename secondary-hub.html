@@ -776,10 +776,10 @@ function renderDetail(m){
       <div class="kpi"><span>当社の買取額の目安</span><b>${oku(a.buy)}</b><span>格付け ${a.rank||'未採点（Bで計算）'}・掛け率${pct(a.buyRate,0)}</span></div>
     </div>
   </div>
-  <div class="tabs2">${[['info','物件情報'],['assess','査定・振り分け'],['grade','格付け・ReFort'],['checks','判断チェック'],['files','資料'],['docs','資料を出す'],['buyers','買主候補'],['result','成約・見送り'],['log','履歴']].map(([k,l])=>`<button class="${DETAIL_TAB===k?'on':''}" onclick="DETAIL_TAB='${k}';render()">${l}</button>`).join('')}</div>
+  <div class="tabs2">${[['info','物件情報'],['assess','査定・振り分け'],['grade','格付け・ReFort'],['checks','判断チェック'],['survey','現地調査・査定'],['files','資料'],['docs','資料を出す'],['buyers','買主候補'],['result','成約・見送り'],['log','履歴']].map(([k,l])=>`<button class="${DETAIL_TAB===k?'on':''}" onclick="DETAIL_TAB='${k}';render()">${l}</button>`).join('')}</div>
   <div id="dBody"></div>`;
   const b = $('#dBody');
-  ({info:dInfo, assess:dAssess, grade:dGrade, checks:dChecks, files:dFiles, docs:dDocs, buyers:dBuyers, result:dResult, log:dLog})[DETAIL_TAB](b, p, a, canDecide);
+  ({info:dInfo, assess:dAssess, grade:dGrade, checks:dChecks, survey:dSurvey, files:dFiles, docs:dDocs, buyers:dBuyers, result:dResult, log:dLog})[DETAIL_TAB](b, p, a, canDecide);
 }
 function dInfo(b,p){
   b.innerHTML = `
@@ -921,6 +921,7 @@ function drawDed(p){
   const el = $('#dedCard'); if (!el) return;
   const list = ((p.data||{}).deductions||[]).slice(), canEdit = EC.can('admin','manager'), v = sellerValue(p);
   const row = (x,i) => `<tr><td><input data-k="label" data-i="${i}" value="${esc(x.label||'')}" placeholder="例：パワコン2台の交換"></td><td><input data-k="amount" data-i="${i}" value="${x.amount||''}" placeholder="円" style="width:120px"></td><td><input data-k="basis" data-i="${i}" value="${esc(x.basis||'')}" placeholder="例：〇〇社見積 2026/12/5"></td><td>${canEdit?`<button class="btn gray sm" data-del="${i}">削除</button>`:''}</td></tr>`;
+  if (svHas(p) && svCalc(p).ok){ el.innerHTML = `<h2>減額の根拠</h2><p class="muted">この物件は「現地調査・査定」の査定（写真つきの問題点ごとの減額）を、売主様向け査定書の根拠に使います。査定額：<b>${yen(svCalc(p).value)}</b></p><div class="row"><button class="btn sec sm" onclick="DETAIL_TAB='survey';render()">現地調査・査定を開く</button><button class="btn sm" onclick="sellerDocForm('${p.id}')">売主様向け 査定書を作る</button></div>`; return; }
   el.innerHTML = `<h2>減額の根拠（売主様向け査定書に載ります）</h2>
     <p class="muted">現地確認や見積で分かった、買取価格から差し引く費用を入れます。運営経費とパワコン等の交換費用は標準で計上済みなので、それ以外の費用（または標準より高くなる分）を入れてください。【根拠】に見積書・写真・点検記録などの出典を書くと、査定書に「出典」として載り、説得力が上がります。</p>
     <table><tr><th>内容</th><th>金額（円・税抜）</th><th>根拠・出典</th><th></th></tr>${list.map(row).join('')}</table>
@@ -1069,6 +1070,325 @@ async function dLog(b,p){
   $('#lg').innerHTML = (data||[]).map(l=>`<div class="small" style="padding:4px 0;border-bottom:1px solid var(--line)">${new Date(l.at).toLocaleString('ja-JP')}　${esc(l.user_email||'')}　<b>${esc(l.action)}</b> ${l.detail?'<span class="muted">'+esc(JSON.stringify(l.detail)).slice(0,160)+'</span>':''}</div>`).join('') || '<p class="muted">履歴はまだありません。</p>';
 }
 
+/* ---------------- 現地調査・査定（写真つきの減額査定） ---------------- */
+const SV_SECS = [
+  {id:'site', t:'全景・周辺環境', p:'発電所全体と周辺（建物・樹木・道路）の位置関係を把握する', items:['周辺の建物・樹木による影','地形・傾斜・法面の状態','隣地・道路との位置関係','積雪・塩害など立地の特性']},
+  {id:'panel', t:'パネル', p:'パネルの型式と劣化状態を確認する', items:['メーカー・型式（銘板）','汚れ・鳥の糞・苔','割れ・変色・ホットスポット','方位・配列']},
+  {id:'mount', t:'架台・基礎・地盤', p:'架台と基礎の健全性を確認する（パネルの脱落・売電停止を防ぐ）', items:['架台の歪み・変形','錆・腐食・ボルトの緩み','基礎の沈下・浮き','基礎周りの排水・苔']},
+  {id:'pcs', t:'PCS（パワーコンディショナ）', p:'故障・停止のリスクを見込み、査定（減額）に反映する', items:['メーカー・型式・台数','製造年・交換履歴','エラー表示・停止','設置環境（屋内・換気）']},
+  {id:'hv', t:'受変電設備', p:'高圧受変電設備の経年と、更新費の負担を確認する', items:['機器の銘板・型式','外観・錆・損傷','受電電圧・計器表示','標識・表示'], hv:true},
+  {id:'cable', t:'接続箱・ケーブル', p:'直流側の集電設備と配線の保護状態を確認する', items:['接続箱の外観・銘板','内部の配線・端子','ケーブルの保護','筐体の錆・付着物']},
+  {id:'meter', t:'気象計測・監視', p:'発電量評価に使う計測機器の状態を確認する', items:['日射計','温度計','気象情報TD箱','遠隔監視装置']},
+  {id:'veg', t:'植生・排水', p:'発電損失と管理リスクにつながる場内環境を確認する', items:['除草・植生管理','排水・水たまり','資材・撤去品の保管','フェンス・施錠']},
+  {id:'access', t:'アクセス経路・搬入', p:'設備更新時の搬入経路と費用への影響を確認する', items:['最寄り道路からの経路','道幅（トラック・重機の進入）','舗装の状態','資材置き場・駐車スペース']}
+];
+const SV_ST = ['良','要注意','要対応','対象外'];
+const SV_TREAT = ['減額','リスク調整','発電ロス','O&M費に含める','確認のみ'];
+const SV_DOCS = ['月別の発電量・売電明細（過去3〜5年分）と当初の発電シミュレーション','事業計画認定通知書（認定年度・単価、パネル枚数）','PCSの台数・型式、故障・修理の履歴、メーカーの部品供給状況','年次点検報告書（過去3年分）、事故・被災の履歴','出力制御の実績','土地の登記簿・賃貸借契約、担保権の設定状況','O&M契約・保険証券（実際の年間経費）'];
+let SV_URLS = {};
+function svOf(p){ const s = Object.assign({checks:{}, findings:[], assump:{}, photos:[], docs_req:{}, docs_extra:[], comments:''}, (p.data||{}).survey||{}); return s; }
+function svHas(p){ const s = (p.data||{}).survey; return !!(s && ((s.findings||[]).length || Object.keys(s.checks||{}).length || (s.photos||[]).length)); }
+function svSecs(p){ const hv = /高圧/.test((p.data||{}).voltage||''); return SV_SECS.filter(s => !s.hv || hv); }
+function dispFor(fit){ return fit>=40 ? 1.62 : fit>=36 ? 1.40 : null; }
+function monthsBetween(from, to){ const a = /^(\d{4})-(\d{1,2})/.exec(from||''), b = /^(\d{4})-(\d{1,2})/.exec(to||''); if (!a||!b) return null; return (b[1]-a[1])*12 + (b[2]-a[2]) + 1; }
+function nextMonth(){ const d = new Date(); d.setMonth(d.getMonth()+1); return d.toISOString().slice(0,7); }
+function annuity(r, n){ return r ? (1 - Math.pow(1+r, -n)) / r : n; }
+function svAssump(p){
+  const d = p.data||{}, a = assess(p), s = svOf(p), u = s.assump||{};
+  const fit = toNum(u.fit) ?? toNum(d.fit_price);
+  const kwh = toNum(u.kwh) ?? (a.kwh ? Math.round(a.kwh) : null);
+  return { acq: u.acq_month || nextMonth(), fit, kwh,
+    disposal: toNum(u.disposal) ?? dispFor(fit), om: toNum(u.om) ?? (a.opex ? Math.round(a.opex) : null), ins: toNum(u.ins) ?? 0, rent: toNum(u.rent) ?? 0,
+    rate: toNum(u.rate) ?? (S.irr_target||0.06), risk_add: toNum(u.risk_add) ?? 0.01, loss_pct: toNum(u.loss_pct) ?? 0,
+    alt_fit: toNum(u.alt_fit), ask: toNum(u.ask_price) ?? (a.P || null), kwhEst: toNum(u.kwh)==null && a.revEstimated };
+}
+function svCalc(p, o){
+  const d = p.data||{}, s = svOf(p), A0 = Object.assign(svAssump(p), o||{});
+  const miss = []; if (!A0.kwh) miss.push('年間発電量'); if (!A0.fit) miss.push('FIT単価'); if (!d.fit_end) miss.push('FIT終了');
+  const months = monthsBetween(A0.acq, d.fit_end); if (months==null || months<=0) miss.push('残存期間');
+  const B = (s.findings||[]).filter(f=>f.treat==='減額').reduce((t,f)=>t+(toNum(f.amount)||0),0);
+  if (miss.length) return {ok:false, miss, A0, B};
+  const n = months/12, rev = A0.kwh*A0.fit, disp = A0.kwh*(A0.disposal||0), exp = disp + (A0.om||0) + (A0.ins||0) + (A0.rent||0), net = rev - exp;
+  const f = annuity(A0.rate, n), f2 = annuity(A0.rate + A0.risk_add, n);
+  const A = net*f, C = net*(f - f2), D = rev*A0.loss_pct*f, value = A - B - C - D;
+  return {ok:true, miss:[], A0, months, n, rev, disp, exp, net, f, f2, A, B, C, D, value, cut: B+C+D};
+}
+function svSens(p){
+  const c = svCalc(p); if (!c.ok) return null;
+  const fits = [c.A0.fit]; if (c.A0.alt_fit && c.A0.alt_fit!==c.A0.fit) fits.push(c.A0.alt_fit);
+  return { fits, rows: [0.9,1,1.1].map(k => ({k, kwh: c.A0.kwh*k, v: fits.map(ft => svCalc(p, {kwh: c.A0.kwh*k, fit: ft, disposal: ft===c.A0.fit ? c.A0.disposal : (dispFor(ft) ?? c.A0.disposal)}).value)})) };
+}
+function svTop3(p, c){
+  const s = svOf(p);
+  const list = (s.findings||[]).filter(f=>f.treat==='減額' && toNum(f.amount)).map(f=>({cat:f.cat, text:f.text, photo:f.photo, amt:toNum(f.amount)}));
+  if (c && c.ok && (c.C + c.D) > 0) list.push({cat:'リスク・発電ロス', text:[...(s.findings||[]).filter(f=>f.treat==='リスク調整'||f.treat==='発電ロス').map(f=>f.text)].join('／') || 'リスク調整と発電ロス', amt: c.C + c.D});
+  return list.sort((x,y)=>y.amt-x.amt).slice(0,3);
+}
+function svStrength(f){ if (f.strength) return f.strength; const a = toNum(f.amount)||0; if (f.treat==='減額' && a >= 5000000) return '強'; if (f.treat==='減額') return '中'; if (f.treat==='リスク調整'||f.treat==='発電ロス') return '弱'; return '―'; }
+function secVerdict(sec, st){ const it = (st&&st.items)||[]; if (st && st.verdict) return st.verdict; const v = it.map(x=>x&&x.st).filter(Boolean); if (!v.length) return ''; if (v.includes('要対応')) return '要対応'; if (v.includes('要注意')) return '要注意'; if (v.every(x=>x==='対象外')) return '対象外'; return '良'; }
+const stCls = v => v==='要対応'?'bad':v==='要注意'?'warn':v==='良'?'ok':'';
+
+async function svUrls(paths){
+  const need = paths.filter(x => x && !SV_URLS[x]); if (!need.length) return;
+  const { data } = await EC.supabase.storage.from('secondary-hub').createSignedUrls(need, 3600);
+  (data||[]).forEach(r => { if (r.signedUrl) SV_URLS[r.path] = r.signedUrl; });
+}
+function shrinkImage(blob){ return new Promise(res => { const img = new Image(), u = URL.createObjectURL(blob); img.onload = () => { const m = 1600, k = Math.min(1, m/Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(b => res(b||blob), 'image/jpeg', 0.82); }; img.onerror = () => { URL.revokeObjectURL(u); res(blob); }; img.src = u; }); }
+async function svUploadPhoto(p, blob, meta){
+  const small = await shrinkImage(blob);
+  const path = `${p.id}/survey/${Date.now()}_${Math.random().toString(36).slice(2,7)}.jpg`;
+  const { error } = await EC.supabase.storage.from('secondary-hub').upload(path, small, {contentType:'image/jpeg'});
+  if (error) throw new Error(error.message);
+  return Object.assign({path, no:'', caption:'', sec:''}, meta||{});
+}
+async function svSave(p, s, msg){
+  s.findings = (s.findings||[]).filter(f=>f.cat||f.text||f.amount);
+  p.data = Object.assign({}, p.data, {survey: s});
+  if (await saveProp(p, ['data'])){ if (msg){ toast(msg); log(p.id, msg, null); } return true; } return false;
+}
+function svCollect(p){
+  const s = svOf(p);
+  ['date','weather','surveyor','witness','verdict','comments'].forEach(k => { const el = $(`#sv_${k}`); if (el) s[k] = el.value.trim(); });
+  const u = Object.assign({}, s.assump);
+  $$('#svAssump [data-a]').forEach(el => { const k = el.dataset.a, v = el.value.trim(); if (k==='acq_month') u[k] = v || null; else if (['rate','risk_add','loss_pct'].includes(k)) u[k] = v==='' ? null : toNum(v)/100; else u[k] = v==='' ? null : toNum(v); });
+  s.assump = u;
+  const ck = {};
+  svSecs(p).forEach(sec => { const items = sec.items.map((_,i) => ({st: ($(`#svs_${sec.id}_${i}`)||{}).value||'', note: (($(`#svn_${sec.id}_${i}`)||{}).value||'').trim()})); ck[sec.id] = {items, finding: (($(`#svf_${sec.id}`)||{}).value||'').trim(), verdict: (($(`#svv_${sec.id}`)||{}).value||'')}; });
+  s.checks = ck;
+  s.findings = $$('#svFind tr[data-i]').map(tr => { const g = k => (tr.querySelector(`[data-f="${k}"]`)||{}).value||''; return {cat:g('cat').trim(), text:g('text').trim(), photo:g('photo').trim(), treat:g('treat'), amount:toNum(g('amount'))!=null?toNum(g('amount'))*10000:null, sev:g('sev'), strength:g('strength')}; });
+  s.photos = (s.photos||[]).map((ph,i) => Object.assign({}, ph, {no: (($(`#svpn_${i}`)||{}).value||ph.no||'').trim(), caption: (($(`#svpc_${i}`)||{}).value||ph.caption||'').trim(), sec: ($(`#svps_${i}`)||{}).value ?? ph.sec}));
+  const dr = {}; $$('#svDocs [data-d]').forEach(el => dr[el.dataset.d] = el.checked); s.docs_req = dr;
+  return s;
+}
+
+function dSurvey(b, p){
+  const s = svOf(p), A0 = svAssump(p), c = svCalc(p), canEdit = EC.can('admin','manager','sales','field');
+  const sel = (id, opts, v, extra='') => `<select id="${id}" ${extra}>${['',...opts].map(o=>`<option ${o===(v||'')?'selected':''} value="${o}">${o||'―'}</option>`).join('')}</select>`;
+  const findRow = (f,i) => `<tr data-i="${i}"><td><input data-f="cat" value="${esc(f.cat||'')}" style="width:90px"></td><td><textarea data-f="text" rows="1" style="min-width:260px;min-height:32px;height:46px">${esc(f.text||'')}</textarea></td><td><input data-f="photo" value="${esc(f.photo||'')}" placeholder="No.25" style="width:70px"></td>
+    <td><select data-f="treat">${SV_TREAT.map(o=>`<option ${o===f.treat?'selected':''}>${o}</option>`).join('')}</select></td><td><input data-f="amount" value="${f.amount!=null?Math.round(f.amount/10000):''}" placeholder="万円" style="width:80px"></td>
+    <td><select data-f="sev">${['','A','B','C'].map(o=>`<option ${o===(f.sev||'')?'selected':''}>${o}</option>`).join('')}</select></td><td><select data-f="strength">${['','強','中','弱'].map(o=>`<option ${o===(f.strength||'')?'selected':''} value="${o}">${o||'自動'}</option>`).join('')}</select></td>
+    <td><button class="btn gray sm" data-fdel="${i}">削除</button></td></tr>`;
+  const photosOf = sec => (s.photos||[]).map((ph,i)=>({ph,i})).filter(x => x.ph.sec===sec);
+  const thumb = ({ph,i}) => `<figure class="svth"><img data-path="${esc(ph.path)}" alt=""><figcaption><input id="svpn_${i}" value="${esc(ph.no||'')}" placeholder="No."><input id="svpc_${i}" value="${esc(ph.caption||'')}" placeholder="説明"><select id="svps_${i}">${[['','（未分類）'],...svSecs(p).map(x=>[x.id,x.t])].map(([k,l])=>`<option value="${k}" ${k===(ph.sec||'')?'selected':''}>${l}</option>`).join('')}</select><button class="btn gray sm" data-pdel="${i}">削除</button></figcaption></figure>`;
+  const top = c.ok ? svTop3(p, c) : [];
+  b.innerHTML = `<style>.svth{margin:0;width:180px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}.svth img{width:100%;height:120px;object-fit:cover;display:block;background:#eef2f7;cursor:zoom-in}.svth figcaption{padding:4px;display:grid;gap:3px}.svth input,.svth select{font-size:11px;padding:3px 5px}.svgal{display:flex;flex-wrap:wrap;gap:8px}.svsec{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}.svsec h3{margin:0 0 2px;font-size:14px}.svitems{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px;margin:6px 0}.svitems div{display:grid;grid-template-columns:1fr auto;gap:4px;align-items:center;font-size:12px}.svitems input{grid-column:1/3;font-size:12px;padding:3px 6px}.svbig{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}.svbig div{border:1px solid var(--line);border-radius:10px;padding:10px}.svbig b{display:block;font-size:20px;color:var(--navy)}.svbig span{font-size:12px;color:var(--sub)}#svFind input,#svFind select,#svFind textarea{font-size:12px;padding:3px 5px}</style>
+  <div class="card"><h2>現地調査・査定（写真つきの減額査定）</h2>
+    <p class="muted">現地調査の写真と所見から、問題点ごとに減額し、当社の査定額を出します。【査定額 ＝ 現状のまま運転した場合の価値（FIT残期間） − 設備の更新・是正費 − リスク調整 − 発電ロス】。FIT終了後の価値とReFortによる上積みは含めません（当社の取り分）。</p>
+    <div class="row"><label class="btn sec sm" style="cursor:pointer">現地調査報告書（Word・PDF）から読み取る<input type="file" id="svImport" accept=".docx,.pdf,.txt" hidden></label>
+      <button class="btn sm" ${canEdit?'':'disabled'} id="svSaveTop">保存する</button>
+      <button class="btn gray sm" onclick="openSurveyDoc('${p.id}')">査定報告書を出す（社内用）</button>
+      <span id="svBusy" class="muted"></span></div>
+    <p class="muted" style="margin-top:4px">Wordの報告書は、文章（チェック結果・問題点・前提条件）と写真をまとめて取り込みます。取り込んだ内容は保存前に確認・修正できます。</p>
+  </div>
+  <div class="card"><h2>査定結果</h2>
+    ${c.ok ? `<div class="svbig">
+      <div><span>当社査定額</span><b>${oku(c.value)}</b><span>前提条件ベース${A0.kwhEst?'・発電量は仮計算':''}</span></div>
+      <div><span>現状のまま運転した場合の価値（A）</span><b>${oku(c.A)}</b><span>FIT残り${c.months}か月・年金現価係数 ${c.f.toFixed(2)}</span></div>
+      <div><span>減額合計（B＋C＋D）</span><b style="color:var(--bad)">▲${oku(c.cut)}</b><span>${c.A>0?'約'+pct(c.cut/c.A,0):''}</span></div>
+      <div><span>売主提示価格との差（交渉幅）</span><b>${A0.ask?oku(A0.ask - c.value):'―'}</b><span>${A0.ask?'提示 '+oku(A0.ask):'提示価格を入れると出ます'}</span></div></div>
+      ${top.length?`<h3>主な減額要因（金額の大きい順）</h3><table>${top.map((t,i)=>`<tr><td style="width:24px">${i+1}</td><td style="width:120px">${esc(t.cat)}</td><td>${esc(t.text)}${t.photo?'（'+esc(t.photo)+'）':''}</td><td class="num">▲${man(t.amt)}</td></tr>`).join('')}</table>`:''}`
+      : `<div class="alert info">査定額を出すには、次の数字が必要です：${esc(c.miss.join('、'))}（前提条件で入れられます）</div>`}
+    <div class="grid2" style="margin-top:8px">
+      <div class="field"><label>取得判定</label>${sel('sv_verdict', ['買い','条件付き買い','見送り'], s.verdict)}</div>
+      <div class="field"><label>査定コメント（1行ずつ）</label><textarea id="sv_comments" rows="3">${esc(s.comments||'')}</textarea></div></div>
+  </div>
+  <div class="card"><h2>調査の情報</h2><div class="grid2">
+    <div class="field"><label>調査日</label><input id="sv_date" value="${esc(s.date||'')}" placeholder="2026-12-10"></div>
+    <div class="field"><label>天候</label><input id="sv_weather" value="${esc(s.weather||'')}" placeholder="曇り（路面湿潤）"></div>
+    <div class="field"><label>調査担当者</label><input id="sv_surveyor" value="${esc(s.surveyor||'')}"></div>
+    <div class="field"><label>立会者</label><input id="sv_witness" value="${esc(s.witness||'')}"></div></div></div>
+  <div class="card"><h2>問題点一覧と査定での扱い</h2>
+    <p class="muted">【扱い】減額＝更新・是正費を金額で差し引く／リスク調整＝期待利回りの上乗せで反映／発電ロス＝前提条件の「発電ロス」で反映／O&M費に含める・確認のみ＝金額なし。【重要度】A：早急な対応が必要（安全・発電停止・法令違反のおそれ）　B：計画的な対応を推奨　C：経過観察。【交渉の強さ】空欄なら自動（減額500万円以上＝強、その他の減額＝中、リスク・発電ロス＝弱）。</p>
+    <div style="overflow-x:auto"><table id="svFind"><tr><th>区分</th><th>問題点</th><th>写真</th><th>扱い</th><th>減額（万円）</th><th>重要度</th><th>交渉の強さ</th><th></th></tr>${(s.findings||[]).map(findRow).join('')}</table></div>
+    <div class="row" style="margin-top:6px"><button class="btn gray sm" id="svAddF">＋問題点を追加</button><span class="muted">この査定は「売主様向け 査定書」の価格の根拠にそのまま使われます（写真No.つき）。</span></div>
+  </div>
+  <div class="card" id="svAssump"><h2>前提条件（減額算定）</h2>
+    <p class="muted">空欄は物件情報・判断基準から自動で入ります（灰色の値）。売主資料を入手したら実績値に差し替えてください。</p>
+    <div class="grid2">
+      ${[['acq_month','取得予定月（YYYY-MM）', (s.assump||{}).acq_month, A0.acq],['kwh','年間発電量（kWh）', (s.assump||{}).kwh, A0.kwh],['fit','FIT単価（円/kWh・税別）', (s.assump||{}).fit, A0.fit],['alt_fit','比較用のFIT単価（感応度に使う・任意）', (s.assump||{}).alt_fit, ''],
+        ['disposal','廃棄費用積立（円/kWh）', (s.assump||{}).disposal, A0.disposal],['om','O&M・電気保安（円/年）', (s.assump||{}).om, A0.om],['ins','保険・固定資産税・通信（円/年）', (s.assump||{}).ins, A0.ins],['rent','地代（円/年）', (s.assump||{}).rent, A0.rent],
+        ['rate','期待利回り（%）', (s.assump||{}).rate!=null?(s.assump.rate*100):null, (A0.rate*100).toFixed(1)],['risk_add','リスク調整の上乗せ（%）', (s.assump||{}).risk_add!=null?(s.assump.risk_add*100):null, (A0.risk_add*100).toFixed(1)],['loss_pct','配置・影などの発電ロス（%）', (s.assump||{}).loss_pct!=null?(s.assump.loss_pct*100):null, (A0.loss_pct*100).toFixed(1)],['ask_price','売主提示価格（円・税抜の取得総額）', (s.assump||{}).ask_price, A0.ask]]
+        .map(([k,l,v,ph])=>`<div class="field"><label>${l}</label><input data-a="${k}" value="${v!=null?v:''}" placeholder="${ph!=null&&ph!==''?esc(String(ph)):''}"></div>`).join('')}
+    </div>
+    ${c.ok?`<h3>計算</h3><table>
+      <tr><th>年間売電収入</th><td>${num(c.A0.kwh)}kWh × ${c.A0.fit}円</td><td class="num">${man(c.rev)}</td></tr>
+      <tr><th>年間経費</th><td>廃棄費用積立 ${man(c.disp)}＋O&amp;M ${man(c.A0.om)}＋保険・税・通信 ${man(c.A0.ins)}${c.A0.rent?'＋地代 '+man(c.A0.rent):''}</td><td class="num">▲${man(c.exp)}</td></tr>
+      <tr><th>年間の手取り</th><td>収入 − 経費</td><td class="num">${man(c.net)}</td></tr>
+      <tr><th>A 現在価値</th><td>手取り × ${c.f.toFixed(2)}（利回り${pct(c.A0.rate)}、${c.n.toFixed(1)}年の年金現価係数）</td><td class="num">${man(c.A)}</td></tr>
+      <tr><th>B 設備の更新・是正費</th><td>問題点一覧の「減額」の合計</td><td class="num">▲${man(c.B)}</td></tr>
+      <tr><th>C リスク調整</th><td>利回り ${pct(c.A0.rate)}→${pct(c.A0.rate+c.A0.risk_add)}（係数 ${c.f.toFixed(2)}→${c.f2.toFixed(2)}）</td><td class="num">▲${man(c.C)}</td></tr>
+      <tr><th>D 発電ロス</th><td>売電収入の${pct(c.A0.loss_pct)} × ${c.f.toFixed(2)}</td><td class="num">▲${man(c.D)}</td></tr>
+      <tr class="tot"><th>査定額</th><td>A − B − C − D</td><td class="num"><b>${man(c.value)}</b></td></tr></table>`:''}
+    ${(()=>{ const ss = svSens(p); return ss ? `<h3>感応度（年間発電量 × FIT単価）</h3><table><tr><th>年間発電量</th>${ss.fits.map(f=>`<th>FIT ${f}円</th>`).join('')}</tr>${ss.rows.map(r=>`<tr><td>${num(r.kwh)}kWh（${r.k===1?'前提':(r.k>1?'＋10%':'▲10%')}）</td>${r.v.map(v=>`<td class="num">${oku(v)}</td>`).join('')}</tr>`).join('')}</table><p class="muted">発電量が10%変わると査定額は約${man(Math.abs(ss.rows[2].v[0]-ss.rows[1].v[0]))}変わります。月別の実績の入手を優先してください。</p>` : ''; })()}
+  </div>
+  <div class="card"><h2>写真</h2>
+    <p class="muted">写真に「No.」と説明を付け、どの確認項目の写真かを選ぶと、査定報告書の各ページに載ります。</p>
+    <label class="btn sec sm" style="cursor:pointer">写真を追加<input type="file" id="svPh" accept="image/*" multiple hidden></label>
+    <div class="svgal" style="margin-top:8px">${(s.photos||[]).map((ph,i)=>({ph,i})).filter(x=>!x.ph.sec).map(thumb).join('') || '<span class="muted">未分類の写真はありません</span>'}</div>
+  </div>
+  <div class="card"><h2>確認項目と判定</h2>
+    ${svSecs(p).map(sec => { const st = (s.checks||{})[sec.id]||{}; const v = secVerdict(sec, st); return `<div class="svsec"><h3>${esc(sec.t)} ${v?`<span class="tag ${stCls(v)}">${v}</span>`:''}</h3><div class="muted small">目的：${esc(sec.p)}</div>
+      <div class="svitems">${sec.items.map((it,i)=>{ const x = (st.items||[])[i]||{}; return `<div><span>${esc(it)}</span>${sel(`svs_${sec.id}_${i}`, SV_ST, x.st)}<input id="svn_${sec.id}_${i}" value="${esc(x.note||'')}" placeholder="メモ（例：東側の山影）"></div>`; }).join('')}</div>
+      <div class="grid2"><div class="field"><label>所見</label><textarea id="svf_${sec.id}" rows="2">${esc(st.finding||'')}</textarea></div><div class="field"><label>このページの判定（空欄なら自動）</label>${sel(`svv_${sec.id}`, SV_ST, st.verdict)}</div></div>
+      <div class="svgal">${photosOf(sec.id).map(thumb).join('')}</div></div>`; }).join('')}
+  </div>
+  <div class="card" id="svDocs"><h2>売主に請求する資料</h2>
+    ${[...SV_DOCS, ...(s.docs_extra||[])].map((t,i)=>`<label style="display:block;margin:3px 0"><input type="checkbox" data-d="${esc(t)}" ${(s.docs_req||{})[t]?'checked':''}> ${esc(t)}</label>`).join('')}
+    <p class="muted">チェック＝入手済み</p></div>
+  <div class="row"><button class="btn" ${canEdit?'':'disabled'} id="svSave">保存する</button></div>`;
+
+  // 写真の表示
+  const paths = (s.photos||[]).map(x=>x.path);
+  svUrls(paths).then(() => $$('#dBody img[data-path]').forEach(im => { const u = SV_URLS[im.dataset.path]; if (u){ im.src = u; im.onclick = () => window.open(u,'_blank'); } }));
+  const save = async (msg) => { const ns = svCollect(p); if (await svSave(p, ns, msg||'現地調査・査定を保存')) render(); };
+  $('#svSave').onclick = () => save(); $('#svSaveTop').onclick = () => save();
+  $('#svAddF').onclick = () => { const ns = svCollect(p); ns.findings.push({cat:'',text:'',photo:'',treat:'減額',amount:null,sev:'B',strength:''}); p.data = Object.assign({}, p.data, {survey:ns}); render(); };
+  $$('#svFind [data-fdel]').forEach(x => x.onclick = () => { x.closest('tr').remove(); const ns = svCollect(p); p.data = Object.assign({}, p.data, {survey:ns}); render(); });
+  $$('#dBody [data-pdel]').forEach(x => x.onclick = async () => { if (!confirm('この写真を削除しますか？')) return; const ns = svCollect(p); const ph = ns.photos.splice(+x.dataset.pdel,1)[0]; if (ph) await EC.supabase.storage.from('secondary-hub').remove([ph.path]); await svSave(p, ns, '写真を削除'); render(); });
+  $('#svPh').onchange = async e => { const fs = [...e.target.files]; if (!fs.length) return; $('#svBusy').innerHTML = '<span class="spinner"></span>写真を保存中…'; const ns = svCollect(p);
+    try { for (const f of fs) ns.photos.push(await svUploadPhoto(p, f, {caption: f.name.replace(/\.[^.]+$/,'')})); await svSave(p, ns, `写真を${fs.length}枚追加`); } catch(err){ toast('写真を保存できませんでした：'+err.message,'bad'); } render(); };
+  $('#svImport').onchange = e => { const f = e.target.files[0]; if (f) svImport(p, f); };
+}
+
+const SV_SYSTEM = () => `あなたは太陽光発電所の現地調査報告書・査定報告書を読み取る担当です。資料から次のJSONだけを返してください。説明文は不要です。読み取れない項目は null。推測で埋めないでください。金額は円の数値（「2,100万円」なら 21000000）。
+{"date":"調査日","weather":"天候","surveyor":"調査担当者","witness":"立会者","verdict":"買い|条件付き買い|見送り|null","comments":"査定コメント（1行ずつ改行）",
+"checks":{ ${SV_SECS.map(s=>`"${s.id}":{"items":[${s.items.map(it=>`{"st":"良|要注意|要対応|対象外|null","note":"${it}のメモ"}`).join(',')}],"finding":"${s.t}の所見","verdict":"良|要注意|要対応|null"}`).join(',')} },
+"findings":[{"cat":"区分","text":"問題点（写真番号を含めず簡潔に）","photo":"No.25 など","treat":"減額|リスク調整|発電ロス|O&M費に含める|確認のみ","amount":減額の円（無ければnull）,"sev":"A|B|C","strength":"強|中|弱|null"}],
+"assump":{"kwh":年間発電量,"fit":FIT単価,"alt_fit":比較のFIT単価,"disposal":廃棄費用積立の円/kWh,"om":O&M・電気保安の円/年,"ins":保険・税・通信の円/年,"rent":地代の円/年,"rate":期待利回り（6%なら0.06）,"risk_add":リスク調整の上乗せ（1%なら0.01）,"loss_pct":発電ロス（3%なら0.03）,"acq_month":"取得予定 YYYY-MM","ask_price":売主提示価格},
+"docs_req":["売主に請求する資料"]}
+確認項目（checks の items）は、各セクションの項目の順番どおりに並べてください：${SV_SECS.map(s=>`${s.t}＝${s.items.join('／')}`).join('。')}。報告書の「■」が付いた方が選ばれた判定です。`;
+async function docxPhotos(file){
+  const html = (await mammoth.convertToHtml({arrayBuffer: await file.arrayBuffer()})).value;
+  const dom = new DOMParser().parseFromString(html, 'text/html');
+  const nodes = [...dom.body.querySelectorAll('img, p')];
+  const cnt = {}; nodes.forEach(n => { if (n.tagName==='IMG'){ const k = n.getAttribute('src')||''; cnt[k] = (cnt[k]||0)+1; } });
+  const seq = [];   // 写真と段落を文書の順に並べる（ロゴ・アイコンのように何度も出てくる画像は除く）
+  nodes.forEach(n => {
+    if (n.tagName==='IMG'){ const src = n.getAttribute('src')||''; if (!src.startsWith('data:') || src.length < 55000) return; if (cnt[src]>1){ if (cnt[src]===-1) return; cnt[src] = -1; } seq.push({img: src}); }
+    else if (!n.querySelector('img')){ const t = n.textContent.trim(); if (t) seq.push({text: t}); }
+  });
+  const out = [];
+  for (let i=0; i<seq.length; i++){
+    if (!seq[i].img) continue;
+    const run = []; while (i<seq.length && seq[i].img){ run.push(seq[i].img); i++; }
+    const caps = seq.slice(i, i+run.length).map(x => x.text||'');
+    for (let k=0; k<run.length; k++){
+      const cap = caps[k]||'', m = /^No\.?\s*(\d+)/.exec(cap);
+      out.push({blob: await (await fetch(run[k])).blob(), no: m ? 'No.'+m[1] : '', caption: cap.replace(/^No\.?\s*\d+\s*/,'').slice(0,60)});
+    }
+    i--;
+  }
+  return out;
+}
+function guessSec(text){
+  const t = text||''; const rules = [['pcs',/PCS|パワコン|パワーコンディショナ/],['hv',/キュービクル|変圧器|受変電|受電/],['meter',/日射|温度計|気象|監視|TD箱/],['cable',/接続箱|ケーブル|配線|PF管|集電/],['mount',/架台|基礎|ボルト|錆|地盤/],['panel',/パネル|モジュール|変色|セル/],['veg',/草|植生|排水|フェンス|苔/],['access',/進入|道路|道幅|舗装|搬入|向かう道|経路/],['site',/全景|周辺|山|樹|影|敷地|配置/]];
+  for (const [id, re] of rules) if (re.test(t)) return id; return '';
+}
+async function svImport(p, file){
+  $('#svBusy').innerHTML = '<span class="spinner"></span>報告書を読み取り中…（1分ほどかかります）';
+  try{
+    const n = file.name.toLowerCase(), body = {system: SV_SYSTEM(), max_tokens: 6000, documents: [], images: []};
+    if (/\.pdf$/.test(n)){ body.documents.push({media_type:'application/pdf', data: await fileToB64(file)}); body.prompt = '添付の報告書を読み取ってください。'; }
+    else body.prompt = '次の報告書を読み取ってください。\n\n' + await fileToText(file);
+    const j = parseJSON(await callAI(body)); if (!j) throw new Error('読み取り結果を解釈できませんでした');
+    let photos = [];
+    if (/\.docx$/.test(n)){ $('#svBusy').innerHTML = '<span class="spinner"></span>写真を取り出し中…'; photos = await docxPhotos(file); }
+    svPreview(p, j, photos, file.name);
+  }catch(e){ toast('読み取りに失敗しました：'+e.message,'bad'); }
+  const bz = $('#svBusy'); if (bz) bz.innerHTML = '';
+}
+function svPreview(p, j, photos, fname){
+  const f = j.findings||[], a = j.assump||{};
+  modal(`<h2>報告書の読み取り結果</h2><p class="muted">${esc(fname)}</p>
+    <table><tr><th>調査日・担当</th><td>${esc(j.date||'―')}　${esc(j.surveyor||'')}　立会：${esc(j.witness||'―')}</td></tr>
+    <tr><th>取得判定</th><td>${esc(j.verdict||'―')}</td></tr>
+    <tr><th>問題点</th><td>${f.length}件（減額 合計 ${man(f.filter(x=>x.treat==='減額').reduce((t,x)=>t+(toNum(x.amount)||0),0))}）</td></tr>
+    <tr><th>確認項目</th><td>${Object.keys(j.checks||{}).length}ページ分</td></tr>
+    <tr><th>前提条件</th><td>発電量 ${num(a.kwh)}kWh・FIT ${a.fit??'―'}円・利回り ${a.rate!=null?pct(a.rate):'―'}・発電ロス ${a.loss_pct!=null?pct(a.loss_pct):'―'}</td></tr>
+    <tr><th>写真</th><td>${photos.length}枚（No.と説明から、確認項目に自動で振り分けます）</td></tr></table>
+    <label style="display:block;margin:8px 0"><input type="checkbox" id="svRep" checked> 今の現地調査の内容を置き換える（外すと、問題点と写真を追加）</label>
+    <div class="row"><button class="btn" id="svApply">取り込む</button><button class="btn gray" onclick="closeModal()">やめる</button></div>`);
+  $('#svApply').onclick = async () => {
+    const btn = $('#svApply'); btn.disabled = true; btn.textContent = '保存中…';
+    const rep = $('#svRep').checked, cur = svOf(p);
+    const ns = rep ? svOf({data:{}}) : cur;
+    if (rep) ns.photos = cur.photos||[];
+    ['date','weather','surveyor','witness','verdict'].forEach(k => { if (j[k]) ns[k] = j[k]; });
+    if (j.comments) ns.comments = Array.isArray(j.comments) ? j.comments.join('\n') : j.comments;
+    const ck = Object.assign({}, rep ? {} : ns.checks);
+    SV_SECS.forEach(sec => { const x = (j.checks||{})[sec.id]; if (!x) return; ck[sec.id] = {items: sec.items.map((_,i)=>{ const it = (x.items||[])[i]||{}; return {st: SV_ST.includes(it.st)?it.st:'', note: it.note && !/のメモ$/.test(it.note) ? it.note : ''}; }), finding: x.finding||'', verdict: SV_ST.includes(x.verdict)?x.verdict:''}; });
+    ns.checks = ck;
+    const nf = (j.findings||[]).map(x=>({cat:x.cat||'', text:x.text||'', photo:x.photo||'', treat: SV_TREAT.includes(x.treat)?x.treat:'確認のみ', amount: toNum(x.amount), sev: x.sev||'', strength: ['強','中','弱'].includes(x.strength)?x.strength:''}));
+    ns.findings = rep ? nf : [...(ns.findings||[]), ...nf];
+    const asu = Object.assign({}, ns.assump); Object.entries(a).forEach(([k,v]) => { if (v!=null && v!=='') asu[k] = v; }); ns.assump = asu;
+    if (Array.isArray(j.docs_req)) ns.docs_extra = j.docs_req.filter(t => !SV_DOCS.some(d => d.slice(0,8)===String(t).slice(0,8))).slice(0,10);
+    try{
+      for (let i=0; i<photos.length; i++){ btn.textContent = `写真を保存中…（${i+1}/${photos.length}）`; const ph = photos[i];
+        const hit = nf.find(x => x.photo && ph.no && x.photo.includes(ph.no.replace('No.','')));
+        ns.photos.push(await svUploadPhoto(p, ph.blob, {no: ph.no, caption: ph.caption, sec: guessSec(ph.caption) || guessSec(hit?hit.cat+hit.text:'')})); }
+    }catch(e){ toast('一部の写真を保存できませんでした：'+e.message,'warn'); }
+    if (await svSave(p, ns, '現地調査報告書を取り込み')){ closeModal(); render(); }
+  };
+}
+
+/* 査定報告書（社内用） */
+async function openSurveyDoc(id){
+  const p = PROPS.find(x=>x.id===id); const s = svOf(p);
+  const w = window.open('', '_blank'); if (!w) return toast('ポップアップを許可してください','warn');
+  w.document.write('<p style="font-family:sans-serif">作成中…</p>');
+  await svUrls((s.photos||[]).map(x=>x.path));
+  w.document.open(); w.document.write(docShell('査定報告書_'+shortId(p.id), surveyBody(p), 'internal')); w.document.close();
+  log(p.id, '査定報告書（現地調査）を出力', null);
+}
+function svPhotoHTML(list, h){ return list.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0">${list.map(ph=>`<figure style="margin:0;width:${h*4/3}px"><img src="${SV_URLS[ph.path]||''}" style="width:100%;height:${h}px;object-fit:cover;border:1px solid #d5dde8;border-radius:4px"><figcaption style="font-size:9px;color:#5f7189">${esc(ph.no||'')} ${esc(ph.caption||'')}</figcaption></figure>`).join('')}</div>` : ''; }
+function surveyBody(p){
+  const d = p.data||{}, s = svOf(p), c = svCalc(p), top = c.ok ? svTop3(p, c) : [], ss = svSens(p);
+  const box = v => ['買い','条件付き買い','見送り'].map(x => `${x===v?'■':'□'} ${x==='買い'?'買い（減額なし）':x==='条件付き買い'?'条件付き買い（減額・是正が条件）':'見送り'}`).join('<br>');
+  const stMark = v => SV_ST.slice(0,3).map(x=>`${x===v?'■':'□'}${x}`).join(' ') + (v==='対象外'?' 対象外':'');
+  const fs = (s.findings||[]);
+  const grp = k => fs.filter(f => svStrength(f)===k);
+  return docTop('internal') + `<h1>セカンダリー（中古発電所）取得検討　査定報告書（現地調査）</h1>
+  <div class="sub">${esc(p.name)}　｜　${shortId(p.id)}　｜　作成 ${new Date().toLocaleDateString('ja-JP')}　｜　売主・仲介への提出用ではありません</div>
+  <table class="hd"><tr><th>発電所名</th><td>${esc(p.name)}</td><th>所在地</th><td>${esc(d.address||[d.prefecture,d.city].join(''))}</td></tr>
+  <tr><th>発電事業者（売主）</th><td>${esc(d.seller||'―')}</td><th>調査日・天候</th><td>${esc(s.date||'―')}　${esc(s.weather||'')}</td></tr>
+  <tr><th>調査担当者</th><td>${esc(s.surveyor||'―')}</td><th>立会者</th><td>${esc(s.witness||'―')}</td></tr>
+  <tr><th>発電出力</th><td>AC ${num(d.kw_ac,1)}kW／DC ${num(d.kw_dc,1)}kW</td><th>運転開始・FIT終了</th><td>${esc(d.interconnection_date||'―')}　／　${esc(d.fit_end||'―')}</td></tr>
+  <tr><th>パネル</th><td>${esc(d.panel||'―')}</td><th>PCS</th><td>${esc(d.pcs||'―')}</td></tr></table>
+  <h2>01 査定結果サマリー</h2>
+  <div class="grid2"><div class="box" style="margin:0"><div class="note">取得判定</div><div style="font-size:11px;margin:3px 0 6px">${box(s.verdict)}</div>
+    <div class="note">当社査定額（概算）</div><b class="v">${c.ok?oku(c.value):'―'}</b>
+    <div class="note" style="margin-top:4px">減額合計 ${c.ok?'▲'+oku(c.cut)+'（約'+pct(c.cut/c.A,0)+'）':'―'}　／　現状のままの価値 ${c.ok?oku(c.A):'―'}</div>
+    ${c.ok && c.A0.ask ? `<div class="note">売主提示価格 ${oku(c.A0.ask)}　／　交渉幅 ${oku(c.A0.ask - c.value)}</div>`:''}</div>
+  <div><table><tr><th colspan="3" class="g">主な減額要因（金額の大きい順）</th></tr>${top.map((t,i)=>`<tr><td style="width:18px">${i+1}</td><td>${esc(t.cat)}：${esc(t.text)}${t.photo?'（'+esc(t.photo)+'）':''}</td><td class="num">▲${man(t.amt)}</td></tr>`).join('')||'<tr><td colspan="3">―</td></tr>'}</table>
+  ${s.comments?`<ul style="margin:6px 0 0;padding-left:16px">${s.comments.split('\n').filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div></div>
+  ${!c.ok?`<p class="note">査定額を出すための数字が不足：${esc(c.miss.join('、'))}</p>`:''}
+  <h2>02 問題点一覧</h2><table><tr><th style="width:22px">No</th><th style="width:70px">区分</th><th style="width:auto">問題点</th><th style="width:150px">査定での扱い</th><th style="width:40px">重要度</th></tr>
+  ${fs.map((f,i)=>`<tr><td>${i+1}</td><td>${esc(f.cat)}</td><td>${esc(f.text)}${f.photo?'（'+esc(f.photo)+'）':''}</td><td>${esc(f.treat)}${toNum(f.amount)?'（▲'+man(toNum(f.amount))+'）':''}</td><td>${esc(f.sev||'')}</td></tr>`).join('')}</table>
+  <div class="note">重要度　A：早急な対応が必要（安全・発電停止・法令違反のおそれ）／B：計画的な対応を推奨（発電量低下・劣化進行のおそれ）／C：経過観察</div>
+  <div class="pb"></div>
+  ${svSecs(p).map((sec,k) => { const st = (s.checks||{})[sec.id]||{}; const ph = (s.photos||[]).filter(x=>x.sec===sec.id); if (!(st.items||[]).some(x=>x&&x.st) && !st.finding && !ph.length) return ''; return `<div class="avoid"><h2>${String(k+3).padStart(2,'0')} ${esc(sec.t)}　<span style="font-weight:400;font-size:10px;color:#5f7189">目的：${esc(sec.p)}</span></h2>
+    <div class="grid2"><table>${sec.items.map((it,i)=>{ const x=(st.items||[])[i]||{}; return `<tr><th>${esc(it)}</th><td>${stMark(x.st)} ${esc(x.note||'')}</td></tr>`; }).join('')}<tr><th>このページの判定</th><td><b>${esc(secVerdict(sec, st)||'―')}</b></td></tr></table>
+    <div>${st.finding?`<div style="white-space:pre-wrap">${esc(st.finding)}</div>`:''}</div></div>${svPhotoHTML(ph, 105)}</div>`; }).join('')}
+  ${(s.photos||[]).some(x=>!x.sec)?`<h2>その他の写真</h2>${svPhotoHTML(s.photos.filter(x=>!x.sec), 90)}`:''}
+  <div class="pb"></div>
+  ${c.ok?`<h2>${String(svSecs(p).length+3).padStart(2,'0')} 減額算定</h2><div class="grid2"><table><tr><th colspan="2" class="g">前提条件（太字は資料入手後に差し替え）</th></tr>
+    <tr><th>FIT単価</th><td>${c.A0.fit}円/kWh</td></tr><tr><th>年間発電量</th><td><b>${num(c.A0.kwh)}kWh</b>${c.A0.kwhEst?'（仮計算）':''}</td></tr><tr><th>残存期間</th><td>${c.months}か月（${esc(c.A0.acq)}〜${esc(d.fit_end)}）</td></tr>
+    <tr><th>廃棄費用積立</th><td>${c.A0.disposal??'―'}円/kWh（年${man(c.disp)}）</td></tr><tr><th>O&amp;M・電気保安</th><td>年${man(c.A0.om)}</td></tr><tr><th>保険・税・通信</th><td>年${man(c.A0.ins)}</td></tr><tr><th>地代</th><td>${c.A0.rent?'年'+man(c.A0.rent):'なし'}</td></tr>
+    <tr><th>期待利回り</th><td>${pct(c.A0.rate)}（リスク調整後 ${pct(c.A0.rate+c.A0.risk_add)}）</td></tr><tr><th>FIT終了後の価値</th><td>含めない（ReFortによる上積みは当社の取り分）</td></tr></table>
+    <table><tr><th colspan="2" class="g">計算</th></tr><tr><th>A 年間売電収入</th><td class="num">${man(c.rev)}</td></tr><tr><th>A 年間経費</th><td class="num">▲${man(c.exp)}</td></tr><tr><th>A 年間の手取り</th><td class="num">${man(c.net)}</td></tr><tr><th>A 現在価値（係数 ${c.f.toFixed(2)}）</th><td class="num">${man(c.A)}</td></tr>
+    ${fs.filter(f=>f.treat==='減額'&&toNum(f.amount)).map(f=>`<tr><th>B ${esc(f.cat)}${f.photo?'（'+esc(f.photo)+'）':''}</th><td class="num">▲${man(toNum(f.amount))}</td></tr>`).join('')}
+    <tr><th>C リスク調整（係数 ${c.f.toFixed(2)}→${c.f2.toFixed(2)}）</th><td class="num">▲${man(c.C)}</td></tr><tr><th>D 発電ロス（${pct(c.A0.loss_pct)}）</th><td class="num">▲${man(c.D)}</td></tr>
+    <tr class="tot"><th>査定額</th><td class="num">${man(c.value)}</td></tr>${c.A0.ask?`<tr><th>売主提示価格</th><td class="num">${man(c.A0.ask)}</td></tr><tr class="tot"><th>差額（交渉幅）</th><td class="num">${man(c.A0.ask-c.value)}</td></tr>`:''}</table></div>`:''}
+  ${ss?`<h2>感応度</h2><table><tr><th>年間発電量</th>${ss.fits.map(f=>`<th>FIT ${f}円</th>`).join('')}</tr>${ss.rows.map(r=>`<tr><td>${num(r.kwh)}kWh${r.k===1?'（前提）':''}</td>${r.v.map(v=>`<td class="num">${oku(v)}</td>`).join('')}</tr>`).join('')}</table>`:''}
+  <h2>交渉方針・今後の進め方</h2><div class="grid2"><table><tr><th colspan="2" class="g">交渉材料（根拠の強さ順）</th></tr>
+    <tr><th>強：${esc([...new Set(grp('強').map(f=>f.cat))].join('・')||'―')}</th><td>銘板・見積で金額を確定し、金額で減額を求める</td></tr>
+    <tr><th>中：${esc([...new Set(grp('中').map(f=>f.cat))].join('・')||'―')}</th><td>決済前に売主が是正するか、減額するかを選んでもらう</td></tr>
+    <tr><th>弱：${esc([...new Set(grp('弱').map(f=>f.cat))].join('・')||'―')}</th><td>IV測定と発電実績で裏付ける。それまでは表明保証の条件にする</td></tr></table>
+    <table><tr><th colspan="2" class="g">売主に請求する資料</th></tr>${[...SV_DOCS, ...(s.docs_extra||[])].map(t=>`<tr><td style="width:20px">${(s.docs_req||{})[t]?'■':'□'}</td><td>${esc(t)}</td></tr>`).join('')}</table></div>
+  <div class="note" style="margin-top:6px">交渉の注意点：指摘は写真で確認できる事実と見積額の範囲にとどめる／ReFortによる発電量の上積みは査定額に含めない／売主提示価格と査定額の差を交渉幅として初回提示額を決める。設備の更新・是正費は社内の概算です。取得判断の前に業者見積で差し替えます。</div>
+  <div class="foot">社外秘。株式会社アースコム　本書は社内の査定資料です。売主・仲介への提出には「売主様向け 査定書」を使ってください。</div>`;
+}
+
 /* ---------------- 資料を出す ---------------- */
 function dDocs(b,p,a){
   const canOut = EC.can('admin','manager');
@@ -1084,6 +1404,7 @@ function dDocs(b,p,a){
     </table>${canOut?'':'<p class="muted">社外向けの資料は部門長以上が出せます。</p>'}</div>
   <div class="card"><h2><span class="tag" style="background:#c62828;color:#fff">社内用</span> 社内向け</h2><div class="row">
     <button class="btn sec" onclick="openDoc('${p.id}',0)">一次査定レポート</button>
+    <button class="btn sec" onclick="openSurveyDoc('${p.id}')">査定報告書（現地調査・写真つき）</button>
     <button class="btn sec" onclick="showChatwork('${p.id}')">窓口への指示文（Chatwork用）</button></div></div>`;
 }
 
@@ -1094,7 +1415,9 @@ function scaleGen(p, f){ const q = JSON.parse(JSON.stringify(p)), d = q.data;
   return q; }
 function withRate(r, fn){ const o = S.irr_target; S.irr_target = r; try { return fn(); } finally { S.irr_target = o; } }
 function deductionsOf(p){ return ((p.data||{}).deductions||[]).filter(x=>toNum(x.amount)); }
-function sellerValue(p){ const a = assess(p), ded = deductionsOf(p).reduce((s,x)=>s+toNum(x.amount),0); return {a, ded, value: a.price6!=null ? a.price6 - ded : null}; }
+function sellerValue(p){ const a = assess(p);
+  if (svHas(p)){ const sc = svCalc(p); if (sc.ok) return {a, ded:0, value: sc.value, sc}; }
+  const ded = deductionsOf(p).reduce((s,x)=>s+toNum(x.amount),0); return {a, ded, value: a.price6!=null ? a.price6 - ded : null}; }
 function sellerDocForm(id){
   const p = PROPS.find(x=>x.id===id), d = p.data||{}, v = sellerValue(p);
   if (v.value==null) return toast('売電（または発電量）・FIT単価・FIT終了が入ると作れます','warn');
@@ -1110,11 +1433,12 @@ function sellerDocForm(id){
       <div class="field"><label>査定担当</label><input id="sdBy" value="${esc(EC.me.full_name||'')}"></div>
     </div>
     <div class="field" style="margin-top:8px"><label>売主様へのひとこと（任意）</label><textarea id="sdMsg" placeholder="例：現地確認でパワコンの劣化が見られたため、交換費用を反映しています。"></textarea></div>
-    <p class="muted">減額の根拠：${deductionsOf(p).length ? deductionsOf(p).map(x=>esc(x.label)+' '+man(toNum(x.amount))).join('、') : '未入力（「査定・振り分け」で追加できます）'}</p>
+    <p class="muted">${v.sc ? '価格の根拠：現地調査・査定（問題点 '+svOf(p).findings.filter(f=>f.treat==='減額').length+'件・写真つき）' : ''}</p><p class="muted" ${v.sc?'hidden':''}>減額の根拠：${deductionsOf(p).length ? deductionsOf(p).map(x=>esc(x.label)+' '+man(toNum(x.amount))).join('、') : '未入力（「査定・振り分け」で追加できます）'}</p>
     <div class="row" style="margin-top:10px"><button class="btn" id="sdGo">査定書を出す</button><button class="btn gray" onclick="closeModal()">閉じる</button></div>`);
-  $('#sdGo').onclick = () => {
+  $('#sdGo').onclick = async () => {
     const o = {offer: toNum($('#sdOffer').value), until: $('#sdUntil').value, to: $('#sdTo').value.trim(), by: $('#sdBy').value.trim(), msg: $('#sdMsg').value.trim()};
     const w = window.open('', '_blank'); if (!w) return toast('ポップアップを許可してください','warn');
+    await svUrls((svOf(p).photos||[]).map(x=>x.path));
     w.document.write(docShell('査定書_'+shortId(p.id), sellerBody(p, o), 'seller')); w.document.close();
     log(p.id, '売主様向け査定書を出力', {offer: o.offer}); closeModal();
   };
@@ -1138,6 +1462,12 @@ function sellerBody(p, o){
   const ck = p.checks||{}, nt = ck._notes||{};
   const evid = (S.check_items||[]).filter(i => ck[i.id]==='確認済' || ck[i.id]==='問題あり').map(i => `${esc(i.label)}${nt[i.id]?'（'+esc(nt[i.id])+'）':''}`);
   const diff = raw && o.offer ? raw - o.offer : null;
+  const sc = v.sc, sv = svOf(p), svF = (sv.findings||[]).filter(f=>f.treat==='減額' && toNum(f.amount));
+  const svRisk = (sv.findings||[]).filter(f=>f.treat==='リスク調整'), svLoss = (sv.findings||[]).filter(f=>f.treat==='発電ロス');
+  const ss = sc ? svSens(p) : null;
+  if (sc) items.length = 0;
+  const svPh = sc ? (sv.photos||[]).filter(ph => ph.no && (sv.findings||[]).some(f => f.photo && f.photo.includes(ph.no.replace('No.','')) && f.treat!=='O&M費に含める' && f.treat!=='確認のみ'))
+    .sort((x,y) => { const amt = ph => Math.max(0, ...(sv.findings||[]).filter(f=>f.photo && f.photo.includes(ph.no.replace('No.',''))).map(f=>toNum(f.amount)||0)); return amt(y)-amt(x); }).slice(0,6) : [];
   return docTop('seller') + `<h1>太陽光発電所 査定書（ご売却価格のご提案）</h1>
   <div class="sub"><b style="color:#14233a">${esc(d.address||[d.prefecture,d.city].filter(Boolean).join(''))}</b>${(d.facility_ids||[]).length?'（設備ID '+esc(d.facility_ids.join('、'))+'）':''}<br>査定番号 ${shortId(p.id)}-${new Date().toISOString().slice(0,10).replace(/-/g,'')}　｜　${o.to?esc(o.to)+' 様　｜　':''}作成日 ${new Date().toLocaleDateString('ja-JP')}　｜　有効期限 ${esc(o.until||'')}　｜　査定担当 ${esc(o.by||'')}</div>
   <div class="box avoid"><div style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
@@ -1146,7 +1476,25 @@ function sellerBody(p, o){
     ${diff!=null?`<div><div class="note">差額</div><b style="font-size:14px;color:#c62828">${yen(diff)}（${pct(diff/raw)}）</b></div>`:''}
   </div>${o.msg?`<div class="note" style="margin-top:4px;color:#14233a">${esc(o.msg)}</div>`:''}</div>
   <h2>主要指標（ご提供いただいた資料と現地確認による）</h2>${keyGridHTML(p, a, null)}
-  <div class="grid2" style="margin-top:6px">
+  ${sc ? `  <div class="avoid"><h2>価格の根拠（現地調査にもとづく減額・税抜）</h2><table class="basis">
+    <tr><th>年間売電収入（${num(sc.A0.kwh)}kWh × ${sc.A0.fit}円）</th><td class="num">${yen(sc.rev)}</td></tr>
+    <tr class="minus"><th>年間経費（廃棄費用積立・O&amp;M・保険・税など）</th><td class="num">－${yen(sc.exp)}</td></tr>
+    <tr><th>年間の手取り</th><td class="num">${yen(sc.net)}</td></tr>
+    <tr><th>現状のまま運転した場合の価値（FIT残り${sc.months}か月・利回り${pct(sc.A0.rate)}）</th><td class="num">${yen(sc.A)}</td></tr>
+    ${svF.map(f=>`<tr class="minus"><th>－ ${esc(f.cat)}：${esc(f.text)}${f.photo?'（写真'+esc(f.photo)+'）':''}</th><td class="num">－${yen(toNum(f.amount))}</td></tr>`).join('')}
+    ${sc.C>0?`<tr class="minus"><th>－ リスク調整（${esc(svRisk.map(f=>f.cat).join('・')||'設備劣化・災害・出力制御')}：利回り＋${pct(sc.A0.risk_add,0)}）</th><td class="num">－${yen(sc.C)}</td></tr>`:''}
+    ${sc.D>0?`<tr class="minus"><th>－ 発電ロス（${esc(svLoss.map(f=>f.cat).join('・')||'配置・影')}：発電量${pct(sc.A0.loss_pct,0)}）</th><td class="num">－${yen(sc.D)}</td></tr>`:''}
+    <tr class="tot"><th>当社の査定額（税抜）</th><td class="num">${yen(sc.value)}</td></tr>
+    ${rawV?`<tr class="tot"><th>売値に直した査定額（${esc(basis)}）</th><td class="num">${yen(rawV)}</td></tr>`:''}
+  </table>
+  <div class="note">FIT終了後の売電収入は含めていません。設備の更新・是正費は概算で、見積の取得後に差し替えます。${sv.date?'現地調査日 '+esc(sv.date)+'。':''}</div></div>
+  <div class="grid2" style="margin-top:4px"><div class="avoid">${ss?`<h2>査定額の幅（年間発電量 × FIT単価）</h2><table><tr><th>年間発電量</th>${ss.fits.map(f=>`<th>FIT ${f}円</th>`).join('')}</tr>${ss.rows.map(r=>`<tr><th>${num(r.kwh)}kWh${r.k===1?'（前提）':''}</th>${r.v.map((x,j)=>`<td class="num"${r.k===1&&j===0?' style="font-weight:700;background:#e6f2ff"':''}>${man(toRaw(x))}</td>`).join('')}</tr>`).join('')}</table><div class="note">月別の売電明細をご提供いただければ、実績にもとづいて再計算します。</div>`:''}</div>
+  <div class="avoid"><h2>別の方法での確認</h2><table>
+    <tr><th>年間売電 × 掛け率 × FIT残り年数（簡易法）</th><td class="num">${man(toRaw(sc.rev*(S.base_rate||0.5)*((S.rank_coef||{})[a.rank||'B']||1)*sc.n))}</td></tr>
+    ${mkt!=null?`<tr><th>当社の成約実績（${done.length}件）の価格比率の平均 ${pct(mkt)} を当てはめた価格</th><td class="num">${man(toRaw(a.totFit*mkt))}</td></tr>`:''}
+  </table></div></div>
+  ${svPh.length?`<h2>写真による確認（抜粋）</h2>${svPhotoHTML(svPh, 72)}`:''}
+` : `  <div class="grid2" style="margin-top:6px">
   <div class="avoid"><h2>価格の根拠（収益の積み上げ・税抜）</h2><table>
     <tr><th>FIT残り期間の売電収入</th><td class="num">${yen(a.totFit)}</td></tr>
     <tr class="minus"><th>運営経費（O&amp;M・電気主任技術者・保険・税など）</th><td class="num">－${yen(opexTot)}</td></tr>
@@ -1167,6 +1515,7 @@ function sellerBody(p, o){
     <tr><th>年間売電 × 掛け率 × FIT残り年数（簡易法）</th><td class="num">${man(toRaw(simple))}</td></tr>
     ${mkt!=null?`<tr><th>当社の成約実績（${done.length}件）の価格比率の平均 ${pct(mkt)} を当てはめた価格</th><td class="num">${man(toRaw(a.totFit*mkt))}</td></tr>`:''}
   </table></div></div>
+`}
   ${items.length?`<h2>価格に反映した点</h2><table>${items.map(([k,x])=>`<tr><th>${esc(k)}</th><td>${x}</td></tr>`).join('')}</table>`:''}
   ${evid.length?`<div class="note" style="margin-top:6px"><b>確認した資料・事項：</b>${evid.join('、')}</div>`:''}
   <div class="foot">本書は、ご提供いただいた資料と当社の現地確認・基準にもとづき、当社が買い取る場合の価格とその根拠をお示しするものです。不動産鑑定評価書ではありません。前提となる資料（売電明細・設備・土地・認定）の内容が異なる場合、提示価格は変わります。有効期限 ${esc(o.until||'')}。　株式会社アースコム</div>`;
@@ -1190,13 +1539,13 @@ function docShell(title, body, aud){
   table{border-collapse:collapse;width:100%} th,td{border:1px solid #d5dde8;padding:2.5px 6px;text-align:left;vertical-align:top} th{background:#eef5fd;width:38%;font-weight:600}
   td.num{text-align:right;white-space:nowrap} tr.tot td,tr.tot th{background:#e6f2ff;font-weight:700} tr.minus td.num{color:#c62828}
   .big{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0} .big div{border:1px solid #d5dde8;border-radius:6px;padding:6px 8px;font-size:10px;color:#5f7189} .big b{display:block;font-size:15px;color:#0b5bd3;margin-top:1px}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px} .grid2 table th{width:44%} .grid2>table{margin:0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px} .grid2 table th{width:44%} table.hd th{width:14%} table.basis th{width:78%;font-weight:500} table.basis tr.tot th{font-weight:700} .grid2>table{margin:0}
   .g{background:#081f5c!important;color:#fff;text-align:left} 
   .note{font-size:9.5px;color:#5f7189;margin-top:3px} .box{border:2px solid #0b5bd3;border-radius:8px;padding:6px 10px;margin:6px 0;background:#f5f9ff} .box b.v{font-size:20px;color:#081f5c}
   .foot{margin-top:10px;color:#5f7189;font-size:9px;border-top:1px solid #d5dde8;padding-top:5px} .pb{page-break-after:always}
   .wm{position:fixed;inset:0;display:${aud==='internal'?'flex':'none'};align-items:center;justify-content:center;pointer-events:none;font-size:80px;font-weight:800;color:rgba(198,40,40,.06);transform:rotate(-25deg)}
   @media print{.noprint{display:none} body{padding:0} .avoid{break-inside:avoid}}
-  </style></head><body><div class="wm">社外秘</div><div class="noprint" style="margin-bottom:10px"><button onclick="print()">印刷・PDFで保存</button> <span style="font-size:11px;color:#5f7189">A4縦1枚に収まるように調整しています</span></div>
+  </style></head><body><div class="wm">社外秘</div><div class="noprint" style="margin-bottom:10px"><button onclick="print()">印刷・PDFで保存</button> <span style="font-size:11px;color:#5f7189">A4縦で印刷できます</span></div>
   ${body}</body></html>`;
 }
 function docTop(aud){ const A = AUD[aud]; return `<div class="top"><img src="${APP_ICON}"><div><b>EARTHCOM SECONDARY HUB</b><span>株式会社アースコム</span></div><div class="aud"><em>${A.label}</em><small>${A.sub}</small></div></div>`; }
