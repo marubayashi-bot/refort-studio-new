@@ -1820,8 +1820,31 @@ function derive(I){
   const handD = I.handoverDate? new Date(I.handoverDate+'T00:00:00') : null;
   const useHand = !!(handD && isFinite(handD));
   const baseD = useHand ? handD : new Date();
-  const fitEnd = (gridD && isFinite(gridD))
+  const fitEndBase = (gridD && isFinite(gridD))
     ? new Date(gridD.getFullYear()+20, gridD.getMonth(), gridD.getDate()-1) : null;
+  /* 3年ルール（未稼働案件措置）：認定後の運転開始期限を過ぎて運転開始した案件は、超過した月数だけ調達期間（FIT期間）が短くなる（2026.12.15）
+     優先順：①FIT終了年月（経産省の確定値）→ その月の末日で終了 ②運転開始期限 → 連系日との差の月数だけ短縮 */
+  const ym=v=>{ const m=String(v||'').match(/^(\d{4})-(\d{1,2})/); return m? {y:+m[1],m:+m[2]-1} : null; };
+  const r3=(I.fitRule3==='該当');
+  const fixYM=r3? ym(I.fitEndFixed) : null, dlYM=r3? ym(I.fitDeadline) : null;
+  let fitEnd=fitEndBase, fitShortM=0, fitRuleSrc='';
+  if(r3 && fixYM){
+    fitEnd=new Date(fixYM.y, fixYM.m+1, 0);
+    /* 短縮月数の表示：運転開始期限があれば「連系月−期限月」（制度上の短縮月数）、無ければ本来の終了月との差 */
+    fitShortM=(dlYM&&gridD)? Math.max(0,(gridD.getFullYear()*12+gridD.getMonth())-(dlYM.y*12+dlYM.m))
+      : fitEndBase? Math.max(0,(fitEndBase.getFullYear()*12+fitEndBase.getMonth())-(fixYM.y*12+fixYM.m)) : 0;
+    fitRuleSrc='経産省の確定値';
+  } else if(r3 && dlYM && fitEndBase){
+    fitShortM=Math.max(0,(gridD.getFullYear()*12+gridD.getMonth())-(dlYM.y*12+dlYM.m));
+    const tm=fitEndBase.getMonth()-fitShortM, last=new Date(fitEndBase.getFullYear(),tm+1,0).getDate();
+    fitEnd=new Date(fitEndBase.getFullYear(), tm, Math.min(fitEndBase.getDate(),last));
+    fitRuleSrc='運転開始期限と連系日から自動計算';
+  }
+  const fitEndYear = fitEnd? fitEnd.getFullYear() : null;
+  const fitRuleNote = !r3? '' : (fixYM||dlYM)
+    ? `3年ルール（未稼働案件措置）により調達期間を${fitShortM}か月短縮（FIT終了 ${fitEnd.getFullYear()}年${fitEnd.getMonth()+1}月・${fitRuleSrc}）`
+    : '3年ルール該当（運転開始期限またはFIT終了年月が未入力のため、短縮は未反映）';
+  const fitRuleTag = (r3&&fitShortM>0)? `・3年ルールで${fitShortM}か月短縮` : '';
   const DAY=86400000, YR=365.25*DAY;
   const elapsedExact = (gridD&&isFinite(gridD))? Math.max((baseD-gridD)/YR,0) : 11;
   const residualExact = fitEnd? Math.max((fitEnd-baseD)/YR,0) : null;
@@ -1864,7 +1887,7 @@ function derive(I){
   const ref50 = gen*fit*RY*0.5 - n(I.landRent)*RY;
   const ref55 = gen*fit*RY*0.55 - n(I.landRent)*RY;
   const retireResid = Math.round(n(I.initialEquip)/17*residLife);
-  return {Y,gridYear,elapsed,elapsedExact,residual,residualExact,residualLabel,residualLabelShort,residualNote,rem,fitEnd,fitEndStr,fitEndStrFull,investBased,baseLabel,baseDateStr,
+  return {Y,gridYear,elapsed,elapsedExact,residual,residualExact,residualLabel,residualLabelShort,residualNote,rem,fitEnd,fitEndStr,fitEndStrFull,fitEndYear,fitShortM,fitRuleNote,fitRuleTag,investBased,baseLabel,baseDateStr,
     fit,gen,rfEx,rfIn,cost,gross,grossRate,
     secEx,saleEx,gw,saleIn,usedEx,goodwillEx,secGross,secGrossRate,removal,residLife,
     rfGenAfter,rfGenRate,ref50,ref55,retireResid};
@@ -1919,7 +1942,7 @@ function fitCls(y){ if(y==null||!isFinite(y))return 'x'; return y<5?'r':y<10?'o'
 function fitBadge(der){
   if(der.residualExact==null) return '<span class="hint">—</span>';
   const t=(der.baseLabel||'本日基準')+'（'+(der.baseDateStr||'')+'）から '+der.residualLabel+(der.residualNote||'')
-    +(der.fitEndStrFull?'／FIT最終日 '+der.fitEndStrFull:'');
+    +(der.fitEndStrFull?'／FIT最終日 '+der.fitEndStrFull:'')+(der.fitRuleNote?'／'+der.fitRuleNote:'');
   return `<span class="fitchip ${fitCls(der.residualExact)}" title="${t}">${der.residualLabelShort}</span>`;
 }
 /* GoogleマップURLから緯度経度を読み取る（取得できれば検索より正確） */
@@ -3202,13 +3225,16 @@ const ACC=[
     ['features','この物件の特徴（1行1項目・チラシに箇条書きで出ます）','area'],
     ['contractType','契約種別','sel',['FIT','FIP','Non-FIT']],
     ['gridDate','連系日','date'],
+    ['fitRule3','3年ルール（未稼働案件措置）','sel',['該当なし','該当']],
+    ['fitDeadline','　└ 運転開始期限（該当時）','month'],
+    ['fitEndFixed','　└ FIT終了年月（経産省の確定値・入力時はこちらを優先）','month'],
     ['handoverDate','引渡（投資実行）予定日','date'],
     ['landType','土地利用形態','sel',['所有','地上権','賃借権']],
   ]},
   {id:'fit',t:'② FIT条件・運用想定',open:true,fields:[
     ['fitPrice','FIT単価','num','円/kWh'],
     ['__residual','FIT残','auto',''],
-    ['__fitEnd','FIT最終日（連系＋20年の前日）','auto',''],
+    ['__fitEnd','FIT最終日（連系＋20年の前日／3年ルールは短縮後）','auto',''],
     ['__payback','投資回収年数','auto','年'],
     ['__netFit','投資後残FIT（回収後の利益期間）','auto',''],
     ['sotsuFit','卒FIT単価','num','円/kWh'],['sotsuYears','卒FIT想定年数','num','年'],
@@ -3491,7 +3517,7 @@ function recompute(){
   const d=derive(I());const j=judge(I());
   const set=(k,v)=>{const e=$('#auto_'+k);if(e)e.value=v;};
   set('__residual',d.residualLabel+(d.residualNote||'')+'　【'+(d.baseLabel||'本日基準')+' '+(d.baseDateStr||'')+' 起算】');
-  set('__fitEnd',d.fitEndStrFull||'—');
+  set('__fitEnd',(d.fitEndStrFull||'—')+(d.fitRuleNote?(d.fitRuleTag?'　【3年ルール '+d.fitShortM+'か月短縮】':'　【3年ルール：期限・終了年月が未入力】'):''));
   { const nf=netFit(curDeal);
     set('__payback', nf.pay!=null? nf.pay.toFixed(1) : (nf.years===-1?'回収できません':'—'));
     set('__netFit',  nf.label); }
@@ -4404,7 +4430,7 @@ function sheetCoverSK(deal){
     <div class="cv-kpi-title" style="margin-bottom:0">物件スペック</div>
     <div class="cv-spec">
       <div><b>FIT単価</b>${d.fit?d.fit+' 円/kWh':'—'}</div>
-      <div><b>残FIT期間</b>残${d.residual}年${d.gridYear?`（${d.gridYear+20}年まで）`:''}</div>
+      <div><b>残FIT期間</b>残${d.residual}年${d.fitEndYear?`（${d.fitEndYear}年まで${d.fitRuleTag||''}）`:''}</div>
       <div><b>パネル容量(DC)</b>${n(I.dcExisting)?n(I.dcExisting).toLocaleString()+' kW':'—'}</div>
       <div><b>発電量 RF前→後</b>${kwh(d.gen)} → ${kwh(d.rfGenAfter)} kWh</div>
       <div><b>発電量UP率</b>${pct(d.rfGenRate)}</div>
@@ -4787,7 +4813,7 @@ function sheetM3(deal,mode){
     ['所在地',locLink(I)],
     ['FIT単価',d.fit?d.fit+'円/kWh':'—'],
     ['連系年',(d.gridYear?d.gridYear+'年':'—')],
-    ['残FIT期間','残'+d.residual+'年'+(d.gridYear?`（${d.gridYear+20}年まで）`:''),'fit'],
+    ['残FIT期間','残'+d.residual+'年'+(d.fitEndYear?`（${d.fitEndYear}年まで${d.fitRuleTag||''}）`:''),'fit'],
     ['卒FIT後単価',isFit?'対象外（FIT期間のみ）':(I.sotsuApply==='適応'?(n(I.sotsuFit)+'円/kWh'):'売電なし')],
     ['パネルDC/AC',(n(I.dcExisting)?nfn(I.dcExisting):'—')+' / '+(n(I.acExisting)?nfn(I.acExisting):'—')+' kW'],
     ['想定発電量',kwh(d.gen)+' kWh'],
@@ -4808,7 +4834,7 @@ function sheetM3(deal,mode){
   const netFit=incFit-s.rfIn;
   const net20 = sotsu? s.netGain20 : netFit;
   const payOk=(s.payback!=null&&fitY>0&&s.payback<=fitY);
-  const fitArg=(N,extra)=>Object.assign({residual:(isFit?fitY:d.residual),endYear:d.gridYear?d.gridYear+20:null,postPrice:(sotsu?n(I.sotsuFit):0)},extra||{});
+  const fitArg=(N,extra)=>Object.assign({residual:(isFit?fitY:d.residual),endYear:d.fitEndYear||null,postPrice:(sotsu?n(I.sotsuFit):0)},extra||{});
   const sgn=v=>(v>=0?'+':'−')+nfn(Math.abs(v));
   const vsRow=(lbl,c,a2,last,unit)=>{const L=last?' last':'', un=unit||'円';
     const u=v=>`<span>${v}<small> ${un}</small></span>`;
@@ -4843,7 +4869,7 @@ function sheetM3(deal,mode){
         {lbl:'累積効果（投資対効果）',arr:cut(s.rows.累積効果),cls:'cum'}]},
     ],fitArg(N,{bandAll:true}),13);
     const t2='';
-    const msg=shMsg(`<b>ご提案の要点（FIT残期間のみ）：</b>残りのFIT期間（残${fitY}年${d.gridYear?`・${d.gridYear+20}年まで`:''}）だけで見た投資効果です。リフォートで年間発電量が約 <b>${pct(d.rfGenRate)}</b> 向上し、増えた発電量はFIT単価 <b>${d.fit||'—'}円/kWh</b> でそのまま売電収入の増加になります。${s.payback!=null?`約 <b>${s.payback.toFixed(1)}年</b> で回収し、`:''}FIT期間内の純利益は <b>${yen(netFit)}</b> の見込みです。<br><span style="color:#5a6a7c">※このページは<b style="color:#1c6b34">卒FIT後の売電を含めていません</b>。卒FIT後も含めた20年間の効果は「リフォート提案（20年）」のページをご覧ください。</span>`);
+    const msg=shMsg(`<b>ご提案の要点（FIT残期間のみ）：</b>残りのFIT期間（残${fitY}年${d.fitEndYear?`・${d.fitEndYear}年まで${d.fitRuleTag||''}`:''}）だけで見た投資効果です。リフォートで年間発電量が約 <b>${pct(d.rfGenRate)}</b> 向上し、増えた発電量はFIT単価 <b>${d.fit||'—'}円/kWh</b> でそのまま売電収入の増加になります。${s.payback!=null?`約 <b>${s.payback.toFixed(1)}年</b> で回収し、`:''}FIT期間内の純利益は <b>${yen(netFit)}</b> の見込みです。<br><span style="color:#5a6a7c">※このページは<b style="color:#1c6b34">卒FIT後の売電を含めていません</b>。卒FIT後も含めた20年間の効果は「リフォート提案（20年）」のページをご覧ください。</span>`);
     const t3=`<div class="sh-sec">現状維持 vs リフォート後（初年度・税込）</div>
       <div class="vs-big">
         <div class="vh">項目</div><div class="vh">現状維持のまま</div><div class="vh"></div><div class="vh aft">リフォート実施後</div><div class="vh diff">差額（年間）</div>
@@ -4898,7 +4924,7 @@ function sheetM1(deal){
   const spec=shSpec([
     ['所在地',locLink(I)],
     ['FIT単価',d.fit?d.fit+'円/kWh':'—'],
-    ['残FIT期間','残'+d.residual+'年'+(d.gridYear?`（${d.gridYear}年連系→${d.gridYear+20}年まで）`:''),'fit'],
+    ['残FIT期間','残'+d.residual+'年'+(d.gridYear?`（${d.gridYear}年連系→${d.fitEndYear}年まで${d.fitRuleTag||''}）`:''),'fit'],
     ['想定発電量',kwh(d.gen)+' kWh'],
     ['設備利用率',j.util!=null?pct(j.util):'—'],
     ['取得価格',nfn(s.inv)+' 円(税込)','nv'],
@@ -4934,7 +4960,7 @@ function sheetM1(deal){
   if(s.useLoan){defs.push({lbl:'ローン返済',arr:s.rows.ローン返済});defs.push({lbl:'返済後CF',arr:s.rows.返済後CF,cls:'sum'});}
   defs.push({lbl:'累積CF',arr:cum,cls:'cum',tot:nfn(cum[N-1])});
   defs.push({lbl:'実質利回り(IRR)',arr:y1,pct:true,tot:s.dealIRR!=null?pct(s.dealIRR):'—'});
-  const tbl=shYearTable('年別収支（円）',N,defs,{residual:d.residual,endYear:d.gridYear?d.gridYear+20:null,postPrice:(I.sotsuApply==='適応'?n(I.sotsuFit):0)});
+  const tbl=shYearTable('年別収支（円）',N,defs,{residual:d.residual,endYear:d.fitEndYear||null,postPrice:(I.sotsuApply==='適応'?n(I.sotsuFit):0)});
   const msg=shMsg(`<b>ご提案の要点：</b>既存設備のまま取得・運用した場合の収支です。残FIT <b>${d.residual}年</b>の安定した売電収入をベースに、想定IRR <b>${s.dealIRR!=null?pct(s.dealIRR):'—'}</b> を見込みます。`);
   return spec+kpis+msg+tbl;
 }
@@ -4969,7 +4995,7 @@ function postFitModel(I){
   for(let i=R;i<N;i++){ cumA.push(cumA[cumA.length-1]+rA[i]); cumB.push(cumB[cumB.length-1]+rB[i]); }
   return {d,N,R,P,sotsu,post,degE,degR,A,B,C,pr,rA,rB,rC,postA,postB,postGap,fitGap,
     totalGap:fitGap+postGap,cost,latePB,lateNet,nowNet,cumA,cumB,
-    endYear:d.gridYear?d.gridYear+20:null};
+    endYear:d.fitEndYear||null};
 }
 function postFitChartSVG(m){
   const W=600,H=238,pL=46,pR=176,pT=30,pB=30, iw=W-pL-pR, ih=H-pT-pB, P=m.P;
@@ -5073,7 +5099,7 @@ function sheetM2(deal){
   const spec=shSpec([
     ['所在地',locLink(I)],
     ['FIT単価',d.fit?d.fit+'円/kWh':'—'],
-    ['残FIT期間','残'+d.residual+'年'+(d.gridYear?`（${d.gridYear}年連系→${d.gridYear+20}年まで）`:''),'fit'],
+    ['残FIT期間','残'+d.residual+'年'+(d.gridYear?`（${d.gridYear}年連系→${d.fitEndYear}年まで${d.fitRuleTag||''}）`:''),'fit'],
     ['発電量 RF前→後',kwh(d.gen)+'→'+kwh(d.rfGenAfter)+' kWh'],
     ['発電量UP率',pct(d.rfGenRate),'up'],
     ['総投資額',nfn(s.totalInv)+' 円(税込)','nv'],
@@ -5110,7 +5136,7 @@ function sheetM2(deal){
     {lbl:'営業CF(税引前)',arr:s.rows.営業CF,cls:'op'},
     {lbl:'累積CF',arr:s.rows.累積CF,cls:'cum',tot:nfn(s.rows.累積CF[N-1])},
     {lbl:'実質利回り(IRR)',arr:y2,pct:true,tot:s.dealIRR!=null?pct(s.dealIRR):'—'},
-  ],{residual:d.residual,endYear:d.gridYear?d.gridYear+20:null,postPrice:(I.sotsuApply==='適応'?n(I.sotsuFit):0)});
+  ],{residual:d.residual,endYear:d.fitEndYear||null,postPrice:(I.sotsuApply==='適応'?n(I.sotsuFit):0)});
   const msg=shMsg(`<b>ご提案の要点：</b>取得後にリフォートを実施し、発電量を <b>${pct(d.rfGenRate)}</b> 高めて運用する想定です。リフォート部分は生産性向上設備として強化税制（即時償却・税額控除）の対象となる可能性があります（中古取得分は対象外）。`);
   return spec+kpis+msg+tbl;
 }
@@ -5979,7 +6005,7 @@ function mapPopup(d,der,km,exact){
   return `<div class="lpop"><div class="lp-nm">${esc(d.name||'(無題案件)')}</div>
     <div class="lp-meta">${esc(d.inputs.location||'所在地未設定')}｜${st.n}${exact?'':'（概算位置）'}</div>
     <div class="lp-kpi">
-      <span>FIT残 ${der.residualLabel}${der.fitEndStr?'・〜'+der.fitEndStr:''}</span>
+      <span>FIT残 ${der.residualLabel}${der.fitEndStr?'・〜'+der.fitEndStr:''}${der.fitRuleTag||''}</span>
       ${irr?`<span>${irr}</span>`:''}${kw?`<span>${kw}</span>`:''}
       ${km!=null?`<span>${km.toFixed(1)}km</span>`:''}${vd.ng>0?'<span>🚩'+vd.ng+'</span>':''}</div>
     <div class="lp-btns"><button class="b-open" data-open="${d.id}">案件を開く</button>
@@ -7132,7 +7158,7 @@ function sheetBdBasis(deal,X){
     ['改善後の発電量',`年 ${gdKwh(d.rfGenAfter)}（設備構成からの想定。現地調査で精査）${X.SC.k!=='base'?'／シナリオ「'+esc(X.SC.label)+'」':''}`],
     ['劣化率',`現状 年${((n(I.degExist)||0)*100).toFixed(1)}%／改善後 年${((n(I.degRF)||0)*100).toFixed(1)}%`],
     ['売電単価',`FIT ${d.fit||'—'}円/kWh（残${X.fitY}年）${X.sotsu?'、卒FIT後 '+(n(I.sotsuFit)||'—')+'円/kWh（想定）':'、卒FIT後の売電は含めない'}`],
-    ['起点・FIT残',`${esc(X.S.baseLabel)}を1年目とし、その時点のFIT残で計算（端数は四捨五入）`],
+    ['起点・FIT残',`${esc(X.S.baseLabel)}を1年目とし、その時点のFIT残で計算（端数は四捨五入）${d.fitRuleNote?'。'+esc(d.fitRuleNote):''}`],
     ['月別の配分','NEDO日射量データベース（MONSOLA）の月別日射量の比率'],
     ['金額','売電収入は税込。回収年数・IRR・純利益は税引前'],
   ];
@@ -7268,9 +7294,14 @@ function closeAll(){ $('#allOverlay').classList.remove('show'); $('#allRoot').in
    ▼更新のしかた：APP_VERSION を上げて、CHANGELOG の先頭に1行足すだけ。
      ヘッダーのバージョン表示・更新履歴・「新着」印はすべて自動で反映されます。
    ======================================================== */
-const APP_VERSION = '2026.12.09';
+const APP_VERSION = '2026.12.15';
 
 const CHANGELOG = [
+  ['2026.12.15', [
+    '<b>3年ルール（未稼働案件措置）に対応しました。</b>物件情報の「3年ルール（未稼働案件措置）」を「該当」にすると、FIT期間（調達期間）の短縮がFIT残・FIT最終日・リフォート一括収支シミュレーション・役員会説明パックのすべてに反映されます',
+    '短縮の入れ方は2通り：①「FIT終了年月（経産省の確定値）」を入れると、その月の末日で終了（こちらを優先）②「運転開始期限」を入れると、連系日が期限を過ぎた月数だけ自動で短縮',
+    '資料の「残FIT期間」には「（2040年まで・3年ルールで8か月短縮）」のように表示されます',
+  ]],
   ['2026.12.09', [
     '<b>リフォート提案（一括）・役員会説明パックの出力画面に「▲ 設定をたたむ」ボタンを追加しました。</b>お客様へのご説明中に、上の設定画面（シナリオ・工程・ページ選択など）を隠して資料だけを大きく表示できます。資料は閉じません。右下の「⚙ 設定を表示」で元に戻ります',
   ]],
