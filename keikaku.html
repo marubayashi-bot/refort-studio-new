@@ -319,6 +319,36 @@ main{padding:26px 30px 120px;max-width:1220px;width:100%}
 .acttable th{background:#F3F5F8;text-align:left;padding:7px;border-bottom:2px solid var(--rule);white-space:nowrap}
 .acttable td{padding:7px;border-bottom:1px solid var(--rule);vertical-align:top}
 .acttable tr.over td{background:#FFF6F4}
+
+.studybar{border:1px solid #9DB6D3;border-left:5px solid #2F6FB0;background:#F5F9FD;border-radius:8px;padding:12px 16px;margin-bottom:14px}
+.studybar .sb-h{display:flex;align-items:center;gap:8px;color:#2F6FB0}
+.studybar ul{margin:6px 0 10px;padding-left:20px;font-size:13.5px}
+.whybox{border:1px solid var(--rule);border-left:4px solid var(--brass);background:#FFFDF7;border-radius:8px;padding:12px 14px;margin:10px 0}
+.why-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.whylist{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-top:10px}
+.whyterm{display:flex;flex-direction:column;gap:3px;text-align:left;border:1px solid var(--rule);background:#fff;border-radius:7px;padding:8px 10px;cursor:pointer;font:inherit}
+.whyterm:hover{border-color:var(--brass)}
+.whyterm .wt{font-weight:700;font-size:13.5px}.whyterm .ws{font-size:12px;color:#666;line-height:1.5}
+.whyterm.read{background:#F2F8F3;border-color:#B9D9C1}.whyterm.read .wt{color:#2E7D4F}
+.pkwrap{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;max-height:220px;overflow:auto}
+.pk{font-size:13px;display:flex;align-items:center;gap:4px}
+.stepline{display:flex;align-items:center;gap:8px;margin:18px 0 6px;font-size:14px}
+.stepline .sn{display:inline-block;width:22px;height:22px;border-radius:50%;background:#2F6FB0;color:#fff;text-align:center;line-height:22px;font-size:12px;font-weight:700}
+.pledge{border:1px solid var(--rule);border-radius:7px;padding:9px 12px;margin-top:8px;background:#fff;font-size:13.5px}
+.pz{position:fixed;inset:0;z-index:9999;background:#0F1B2D;color:#fff;display:flex;flex-direction:column}
+.pz-c{flex:1;overflow:auto;padding:5vh 7vw;display:flex;flex-direction:column;justify-content:center}
+.pz-term{justify-content:flex-start}
+.pz-eb{font-size:16px;letter-spacing:.12em;color:#C9A55A;margin-bottom:10px}
+.pz h1{font-size:clamp(34px,5.5vw,72px);margin:0 0 18px;color:#fff}
+.pz-chips{display:flex;flex-wrap:wrap;gap:12px}.pz-chips span{font-size:26px;border:1px solid #C9A55A;border-radius:30px;padding:8px 22px}
+.pz-body{font-size:clamp(18px,2vw,26px);line-height:1.8;color:#E8ECF2;max-width:1100px}
+.pz-body *{color:inherit !important}
+.pz-used{margin-top:28px;border-top:1px solid rgba(255,255,255,.2);padding-top:14px;font-size:clamp(15px,1.5vw,20px);color:#CFD6E0}
+.pz-sub{font-size:clamp(18px,2vw,28px);color:#CFD6E0;line-height:1.7}
+.pz-stats{display:flex;gap:5vw;margin:20px 0}.pz-stats div{display:flex;flex-direction:column;align-items:center}
+.pz-stats b{font-size:clamp(48px,7vw,96px)}.pz-stats span{font-size:22px;color:#CFD6E0}
+.pz-nav{display:flex;gap:14px;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.25)}
+.pz-nav button{background:transparent;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:6px;padding:8px 16px;font:inherit;cursor:pointer}
 .fixbanner{border:2px solid var(--shu);background:#FFF4F1;border-radius:8px;padding:14px 16px;margin:12px 0}
 .fixbanner .fx-h{display:flex;align-items:center;gap:8px;color:var(--shu);font-size:15px}
 .fixbanner .fx-lead{margin:6px 0 8px;font-size:13px}
@@ -958,6 +988,7 @@ textarea.ruled{width:100%;border:1px solid #8C98AA;border-radius:2px;padding:0 1
     <div class="railsep"></div>
     <button class="navlink" data-go="corr" id="nav-corr"></button>
     <button class="navlink" data-go="actions" id="nav-actions"></button>
+    <button class="navlink" data-go="study" id="nav-study"></button>
     <button class="navlink" data-go="rules" id="nav-rules" style="display:none"></button>
     <button class="navlink" data-go="yougo" id="nav-yougo"></button>
     <button class="navlink" data-go="notes" id="nav-notes"></button>
@@ -1021,7 +1052,7 @@ const CFG = {
   SUPABASE_KEY : 'sb_publishable_yAUGrTJjqg56S16D7BI2oQ_pbt1olLa',
   BUCKET       : 'keikaku',
   APP_ID       : 'keikaku',
-  APP_VERSION  : '3.1',
+  APP_VERSION  : '3.2',
   // 紙面表示：印刷用の経営計画書PDF（Supabase Storage の keikaku バケット内）
   PAPER_PDF    : 'paper/19.pdf',
   // 経営コンパスAI：共通のAI中継（APIキーはEdge Function側。HTMLには書かない）
@@ -1203,6 +1234,7 @@ async function loadAll() {
   ]);
   S.fixes = fixes || [];
   await loadActs();
+  await loadStudy();
   S.paperRows = paper || [];
   S.paper = Object.fromEntries(S.paperRows.map(r => [polKey(r.policy_key), r]));
   S.links   = links || [];
@@ -1471,6 +1503,7 @@ function renderRail() {
   nav('nav-home',  'home', 'ダッシュボード');
   nav('nav-corr',  'bell', '訂正票', '<span class="n" id="corrn" style="display:none">0</span>');
   nav('nav-actions','pdca', '実行管理（PDCA）', '<span class="n" id="actn" style="display:none">0</span>');
+  nav('nav-study', 'book', '用語集勉強会', '<span class="n" id="studyn" style="display:none">0</span>');
   nav('nav-yougo', 'book', 'アースコム用語集');
   nav('nav-rules', 'book', '全社ルール');
   const rb = $('#nav-rules'); if (rb) rb.style.display = (S.ruleTabs || []).length ? '' : 'none';
@@ -1501,6 +1534,7 @@ function route() {
     yougo: viewGlossary,
     rules: viewRules,
     actions: viewActions,
+    study: viewStudy,
     learn: viewLearn,
     manual: viewManual,
     admin: viewAdmin,
@@ -1531,6 +1565,7 @@ function viewHome(v) {
   const snip = p ? (p.body_text || '').replace(/\s+/g, ' ').slice(0, 64) : '';
 
   v.innerHTML = `
+    ${studyHomeBanner()}
     ${need.length ? `
       <div class="alertbar">
         <div style="font-size:20px;color:var(--shu);line-height:1.2">！</div>
@@ -1699,6 +1734,7 @@ async function viewSection(v) {
 
     ${s.level === 1 ? fixBanner(fixesFor(S.tabs.find(x => x.id === s.tab_id)?.title || s.title)) : ''}
     ${s.level === 1 && s.source !== 'rules' ? actSummary(S.tabs.find(x => x.id === s.tab_id)?.title || s.title) : ''}
+    ${s.level === 1 && s.source !== 'rules' ? whyBlock(S.tabs.find(x => x.id === s.tab_id)?.title || s.title, s) : ''}
 
     ${(() => { const pr = s.level === 1 ? paperFor(S.tabs.find(x => x.id === s.tab_id)?.title || s.title) : null;
       return pr ? `<div class="viewsw" id="viewsw"><button class="on" data-mode="paper">紙面で見る</button><button data-mode="text">テキストで読む（検索・用語リンク）</button></div>
@@ -1758,6 +1794,7 @@ async function viewSection(v) {
     renderPaper($('#paperpages'), +$('#paper').dataset.from, +$('#paper').dataset.to,
       fixesFor(S.tabs.find(x => x.id === s.tab_id)?.title || s.title));
   }
+  bindWhy(s);
   if ($('#actbox')) {
     renderActBox();
     v.querySelector('[data-actjump]')?.addEventListener('click', () => $('#actbox').scrollIntoView({ behavior:'smooth' }));
@@ -2932,6 +2969,387 @@ function actCsv() {
   const csv = '﻿' + rows.map(r => r.map(x => '"' + String(x).replace(/"/g,'""') + '"').join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type:'text/csv' }));
   const el = document.createElement('a'); el.href = url; el.download = `実行管理一覧_${todayStr()}.csv`; el.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* =========================================================
+   用語集勉強会（月1回・社長）× 実行宣言 × 「なぜやるのか」
+   保存先：kk_study_sessions（勉強会）／kk_study_tests（事後テスト）
+           kk_pledges（実行宣言と30日後のふりかえり）／kk_policy_why（方針ごとの背景の用語）
+   ========================================================= */
+const PLEDGE_ST = { done:{ l:'できた', c:'#2E7D4F' }, partial:{ l:'途中', c:'#B7791F' }, not:{ l:'できなかった', c:'#C0392B' } };
+
+async function loadStudy() {
+  const me = encodeURIComponent(S.me.email);
+  const [ss, pl, why, tests] = await Promise.all([
+    sbGet('kk_study_sessions', `select=*&term=eq.${CFG.TERM}&order=held_on.desc`).catch(() => []),
+    sbGet('kk_pledges', canPlan() ? 'select=*&order=created_at' : `select=*&user_email=eq.${me}&order=created_at`).catch(() => []),
+    sbGet('kk_policy_why', `select=*&term=eq.${CFG.TERM}`).catch(() => []),
+    sbGet('kk_study_tests', `select=*&user_email=eq.${me}`).catch(() => [])
+  ]);
+  S.studies = ss; S.pledges = pl; S.studyTests = tests;
+  S.why = Object.fromEntries(why.map(w => [polKey(w.policy_key), w.term_ids || []]));
+  studyBadge();
+}
+function addDays(d, n) { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0,10); }
+function termById(id) { return (S.terms || []).find(t => t.id === id); }
+/** 今の勉強会：これからの一番近い回。なければ直近の回 */
+function curStudy() {
+  const t = todayStr(), list = S.studies || [];
+  const up = list.filter(s => s.held_on >= t).sort((a,b) => a.held_on < b.held_on ? -1 : 1)[0];
+  return up || list.filter(s => s.held_on < t)[0] || null;
+}
+function prevStudyOf(s) { return (S.studies || []).filter(x => x.held_on < s.held_on)[0] || null; }
+function lastHeldStudy() { const t = todayStr(); return (S.studies || []).find(s => s.held_on <= t) || null; }
+function myPledges(sid) { return (S.pledges || []).filter(p => p.user_email === S.me.email && (sid == null || p.session_id === sid)); }
+function visiblePledges(sid) {
+  const list = (S.pledges || []).filter(p => p.session_id === sid);
+  if (S.editor) return list;
+  if (canPlan()) return list.filter(p => p.user_email === S.me.email || (S.me.dept && p.dept === S.me.dept));
+  return list.filter(p => p.user_email === S.me.email);
+}
+/** 自分がやるべきこと（予習・実行宣言・ふりかえり） */
+function studyTodos() {
+  const out = [], t = todayStr();
+  const cur = curStudy();
+  if (cur && cur.held_on >= t) {
+    const left = cur.term_ids.filter(id => !S.reads.has(id)).length;
+    if (left) out.push({ k:'prep', s:cur, text:`${fmtD(cur.held_on)}の用語集勉強会の予習：あと${left}語` });
+  }
+  const held = lastHeldStudy();
+  if (held && held.held_on <= t && !myPledges(held.id).length)
+    out.push({ k:'pledge', s:held, text:`${fmtD(held.held_on)}の勉強会の実行宣言が未入力です` });
+  myPledges().filter(p => !p.done_state && p.due_date && p.due_date <= addDays(t, 7))
+    .forEach(p => out.push({ k:'review', s:(S.studies || []).find(s => s.id === p.session_id), p, text:`実行宣言のふりかえり：「${p.what.slice(0,24)}」` }));
+  return out;
+}
+function studyBadge() {
+  const n = studyTodos().length, b = $('#studyn');
+  if (b) { b.textContent = n; b.style.display = n ? '' : 'none'; }
+}
+function studyHomeBanner() {
+  const td = studyTodos(); if (!td.length) return '';
+  return `<div class="studybar">
+    <div class="sb-h">${IC(ICONS.book,18)}<b>用語集勉強会</b></div>
+    <ul>${td.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul>
+    <button class="btn shu sm" data-go="study">勉強会のページを開く</button></div>`;
+}
+
+/* ---------- 方針ページ：「なぜやるのか」欄 ---------- */
+function whyTerms(policyTitle, bodyText) {
+  const chosen = S.why?.[polKey(policyTitle)];
+  if (chosen && chosen.length) return chosen.map(termById).filter(Boolean);
+  const body = bodyText || '';
+  return (S.terms || []).filter(t => t.name.length >= 2 && body.includes(t.name))
+    .map(t => ({ t, n: body.split(t.name).length - 1 }))
+    .sort((a, b) => b.n - a.n || b.t.name.length - a.t.name.length)
+    .slice(0, 5).map(x => x.t);
+}
+function termSnippet(t, n = 90) { const s = (t.text || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; }
+function whyBlock(policyTitle, s) {
+  const list = whyTerms(policyTitle, s.body_text);
+  if (!list.length && !S.editor) return '';
+  return `<div class="whybox" id="whybox" data-policy="${esc(policyTitle)}">
+    <div class="why-h"><div><div class="eyebrow" style="margin:0">なぜやるのか（用語集から）</div>
+      <b>この方針の背景にある考え方</b></div>
+      ${S.editor ? '<button class="btn ghost sm" id="whyedit">用語を選ぶ</button>' : ''}</div>
+    ${list.length ? `<div class="whylist">${list.map(t => `<button class="whyterm" data-open="${esc(t.name)}">
+        <span class="wt">${esc(t.raw)}</span><span class="ws">${esc(termSnippet(t))}</span></button>`).join('')}</div>`
+      : '<p class="muted" style="margin:6px 0 0">本文に用語集の語が見つかりません。「用語を選ぶ」から指定できます。</p>'}
+    <div id="whypick"></div>
+  </div>`;
+}
+function bindWhy(s) {
+  const box = $('#whybox'); if (!box) return;
+  const policy = box.dataset.policy;
+  box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openTerm(b.dataset.open));
+  const ed = $('#whyedit'); if (!ed) return;
+  ed.onclick = () => {
+    const pick = $('#whypick');
+    if (pick.innerHTML) { pick.innerHTML = ''; return; }
+    const cur = new Set(whyTerms(policy, s.body_text).map(t => t.id));
+    const body = s.body_text || '';
+    const cands = (S.terms || []).filter(t => t.name.length >= 2 && body.includes(t.name));
+    const draw = q => {
+      const extra = q ? (S.terms || []).filter(t => t.name.includes(q) && !cands.includes(t)).slice(0, 20) : [];
+      return [...cands, ...extra].map(t => `<label class="pk"><input type="checkbox" value="${esc(t.id)}" ${cur.has(t.id) ? 'checked' : ''}> ${esc(t.raw)}</label>`).join('') || '<span class="muted">該当なし</span>';
+    };
+    pick.innerHTML = `<div class="actedit"><div class="eyebrow">この方針の「なぜ」に出す用語（3〜5語がおすすめ）</div>
+      <input type="text" id="whyq" placeholder="本文にない用語を探す">
+      <div id="whyc" class="pkwrap">${draw('')}</div>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn shu sm" id="whysave">保存</button>
+      <button class="btn ghost sm" id="whyauto">自動に戻す</button></div></div>`;
+    $('#whyc').addEventListener('change', e => { if (e.target.checked) cur.add(e.target.value); else cur.delete(e.target.value); });
+    $('#whyq').oninput = e => { $('#whyc').innerHTML = draw(e.target.value.trim()); };
+    const save = async ids => {
+      try { await sbUpsert('kk_policy_why', [{ term:CFG.TERM, policy_key:policy, term_ids:ids, updated_by:S.me.email, updated_at:new Date().toISOString() }], 'term,policy_key');
+        S.why[polKey(policy)] = ids; toast('保存しました'); route(); } catch { toast('保存できませんでした'); }
+    };
+    $('#whysave').onclick = () => save([...cur]);
+    $('#whyauto').onclick = () => save([]);
+  };
+}
+
+/* ---------- 勉強会ページ ---------- */
+function viewStudy(v) {
+  const list = S.studies || [];
+  const sel = list.find(s => String(s.id) === String(S.route.arg)) || curStudy();
+  v.innerHTML = `
+    <div class="eyebrow">用語集勉強会</div>
+    <div class="sectitle"><h2>用語集勉強会</h2>
+      ${S.editor ? '<button class="btn shu sm" id="st-new">＋ 勉強会を作る</button>' : ''}</div>
+    <p class="muted" style="margin:-8px 0 14px">予習 → 当日 → 事後テスト → 実行宣言 → 30日後のふりかえり。次の勉強会の冒頭で、前回の実行結果を確かめます。</p>
+    ${list.length > 1 ? `<div class="kanabar">${list.map(s => `<button class="kana ${sel && s.id === sel.id ? 'on' : ''}" data-sid="${s.id}">${esc(fmtD(s.held_on))}</button>`).join('')}</div>` : ''}
+    <div id="st-form"></div>
+    ${sel ? studyPanel(sel) : emptyState('まだ勉強会が登録されていません', S.editor ? '「＋ 勉強会を作る」から、日付と今月の用語を登録してください。' : '社長が今月の用語を登録すると、ここに予習が出ます。')}
+    ${myReviewBlock()}`;
+  v.querySelectorAll('[data-sid]').forEach(b => b.onclick = () => go('study', b.dataset.sid));
+  if ($('#st-new')) $('#st-new').onclick = () => studyForm(null);
+  if (sel) bindStudyPanel(v, sel);
+  bindReview(v);
+  wire(v);
+}
+function studyPanel(s) {
+  const t = todayStr(), held = s.held_on <= t;
+  const terms = s.term_ids.map(termById).filter(Boolean);
+  const readN = terms.filter(x => S.reads.has(x.id)).length;
+  const mine = myPledges(s.id);
+  const test = (S.studyTests || []).filter(x => x.session_id === s.id).sort((a,b) => b.correct / b.total - a.correct / a.total)[0];
+  return `<div class="card studycard">
+    <div class="acthead"><div><div class="eyebrow">${held ? '開催済み' : '次回'}　${esc(fmtD(s.held_on))}</div>
+      <h3 style="margin:2px 0 0">${esc(s.title || '用語集勉強会')}</h3>
+      ${s.policies?.length ? `<div class="muted" style="font-size:12px;margin-top:4px">つながる方針：${s.policies.map(p => `<a href="javascript:void 0" data-pol="${esc(p)}">${esc(p)}</a>`).join('、')}</div>` : ''}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${S.editor ? `<button class="btn shu sm" id="st-show">当日の画面を映す</button><button class="btn ghost sm" id="st-edit">編集</button>` : ''}</div></div>
+
+    <div class="stepline"><span class="sn">1</span><b>予習</b><span class="muted">　${readN} / ${terms.length} 語を読みました</span></div>
+    <div class="whylist">${terms.map(x => `<button class="whyterm ${S.reads.has(x.id) ? 'read' : ''}" data-open="${esc(x.name)}" data-tid="${esc(x.id)}">
+      <span class="wt">${S.reads.has(x.id) ? '✓ ' : ''}${esc(x.raw)}</span><span class="ws">${esc(termSnippet(x, 70))}</span></button>`).join('')}</div>
+
+    <div class="stepline"><span class="sn">2</span><b>事後テスト</b><span class="muted">　${test ? `最高 ${test.correct} / ${test.total} 問正解` : '未受験'}</span></div>
+    <div id="st-test">${held ? `<button class="btn sm" id="st-teststart">${test ? 'もう一度受ける' : 'テストを受ける（今月の用語から出題）'}</button>` : '<span class="muted">勉強会の当日から受けられます。</span>'}</div>
+
+    <div class="stepline"><span class="sn">3</span><b>実行宣言</b><span class="muted">　全員必須。自分の仕事で、この30日に何をやるか</span></div>
+    ${mine.map(pledgeCard).join('')}
+    ${held || S.editor ? `<div class="actedit" id="pl-form">
+      <div class="field"><label>何をやるか（具体的に1つ）</label><input type="text" id="pl-what" placeholder="例：商談のたびに、決裁者の名前と次回の同席日をCRMに入れる"></div>
+      <div class="fgrid2"><div class="field"><label>いつまでに</label><input type="date" id="pl-due" value="${esc(addDays(s.held_on, 30))}"></div>
+      <div class="field"><label>できたと言える状態</label><input type="text" id="pl-done" placeholder="例：12月の商談20件すべてに入力済み"></div></div>
+      <button class="btn shu sm" id="pl-save">${mine.length ? 'もう1つ宣言する' : '宣言する'}</button></div>` : '<p class="muted">勉強会の当日から入力できます。</p>'}
+
+    ${canPlan() ? studyAdmin(s) : ''}
+  </div>`;
+}
+function pledgeCard(p) {
+  const st = PLEDGE_ST[p.done_state];
+  return `<div class="pledge">
+    <div><b>${esc(p.what)}</b>${p.user_email !== S.me.email ? `　<span class="muted">${esc(p.user_name || '')}${p.dept ? '（' + esc(p.dept) + '）' : ''}</span>` : ''}</div>
+    <div class="muted" style="font-size:12px">期限 ${esc(fmtD(p.due_date))}${p.done_criteria ? '　できた状態：' + esc(p.done_criteria) : ''}</div>
+    ${st ? `<div style="margin-top:4px"><span class="stpill" style="background:${st.c}">${st.l}</span>
+      ${esc(p.result || p.reason || '')}${p.next_step ? '　次：' + esc(p.next_step) : ''}
+      ${p.confirmed_by ? `<span class="muted">　上司確認済み</span>` : ''}</div>` : ''}
+  </div>`;
+}
+function studyAdmin(s) {
+  const pls = visiblePledges(s.id);
+  const prev = prevStudyOf(s);
+  const prevPls = prev ? visiblePledges(prev.id) : [];
+  const cnt = k => prevPls.filter(p => p.done_state === k).length;
+  return `<div class="stepline"><span class="sn">★</span><b>参加状況（${S.editor ? '全社' : '自部門'}）</b></div>
+    <div class="alstats" style="grid-template-columns:repeat(5,1fr)">
+      <div class="alstat"><span id="st-prepn">…</span><small>予習した人</small></div>
+      <div class="alstat"><span>${new Set(pls.map(p => p.user_email)).size}</span><small>実行宣言した人</small></div>
+      <div class="alstat"><span style="color:${PLEDGE_ST.done.c}">${cnt('done')}</span><small>前回：できた</small></div>
+      <div class="alstat"><span style="color:${PLEDGE_ST.partial.c}">${cnt('partial')}</span><small>前回：途中</small></div>
+      <div class="alstat"><span style="color:${PLEDGE_ST.not.c}">${cnt('not')}</span><small>前回：できなかった</small></div>
+    </div>
+    ${pls.length ? `<div style="overflow:auto"><table class="acttable"><tr><th>氏名</th><th>部署</th><th>実行宣言</th><th>期限</th><th>結果</th><th></th></tr>
+      ${pls.map(p => { const st = PLEDGE_ST[p.done_state]; return `<tr>
+        <td>${esc(p.user_name || p.user_email)}</td><td>${esc(p.dept || '')}</td><td>${esc(p.what)}${p.done_criteria ? `<br><span class="muted">${esc(p.done_criteria)}</span>` : ''}</td>
+        <td class="mono">${esc(fmtD(p.due_date))}</td>
+        <td>${st ? `<span class="stpill" style="background:${st.c}">${st.l}</span><br><span class="muted">${esc(p.result || p.reason || '')}</span>` : '<span class="muted">未</span>'}</td>
+        <td style="white-space:nowrap">${p.done_state && !p.confirmed_by ? `<button class="btn ghost sm" data-plconf="${p.id}">確認した</button>` : ''}
+          ${p.action_id ? '<span class="muted">実行指示に格上げ済み</span>' : `<button class="btn ghost sm" data-plup="${p.id}">実行指示に格上げ</button>`}</td></tr>`; }).join('')}
+    </table></div>` : '<p class="muted">まだ実行宣言はありません。</p>'}`;
+}
+function myReviewBlock() {
+  const due = myPledges().filter(p => !p.done_state && (!p.due_date || p.due_date <= addDays(todayStr(), 7)));
+  if (!due.length) return '';
+  return `<div class="card" style="margin-top:14px"><div class="eyebrow">実行宣言のふりかえり（30日後）</div>
+    ${due.map(p => `<div class="pledge" data-rv="${p.id}">
+      <div><b>${esc(p.what)}</b>　<span class="muted">期限 ${esc(fmtD(p.due_date))}</span></div>
+      <div class="radios" style="margin:6px 0">${Object.entries(PLEDGE_ST).map(([k, v]) => `<label><input type="radio" name="rv-${p.id}" value="${k}"> ${v.l}</label>`).join('')}</div>
+      <div class="fgrid2"><input type="text" class="rv-res" placeholder="やったこと・結果（できなかった場合は理由）"><input type="text" class="rv-next" placeholder="次の一手"></div>
+      <button class="btn sm rv-save" style="margin-top:6px">ふりかえりを記録</button></div>`).join('')}</div>`;
+}
+function bindReview(v) {
+  v.querySelectorAll('[data-rv]').forEach(el => el.querySelector('.rv-save').onclick = async () => {
+    const id = +el.dataset.rv, st = el.querySelector('input[type=radio]:checked')?.value;
+    if (!st) return toast('できた・途中・できなかった を選んでください');
+    const res = el.querySelector('.rv-res').value.trim(), nx = el.querySelector('.rv-next').value.trim();
+    if (st !== 'done' && !res) return toast('理由を書いてください');
+    const patch = { done_state: st, result: st === 'done' ? res : null, reason: st !== 'done' ? res : null, next_step: nx || null, reviewed_at: new Date().toISOString() };
+    try { await sbPatch('kk_pledges', `id=eq.${id}`, patch); Object.assign(S.pledges.find(p => p.id === id), patch); toast('記録しました'); studyBadge(); route(); }
+    catch { toast('記録できませんでした'); }
+  });
+}
+function bindStudyPanel(v, s) {
+  v.querySelectorAll('.studycard [data-open]').forEach(b => b.onclick = () => { openTerm(b.dataset.open); markRead(b.dataset.tid); setTimeout(() => { studyBadge(); }, 50);
+    b.classList.add('read'); });
+  v.querySelectorAll('[data-pol]').forEach(a => a.onclick = () => { const t = policyTabFor(a.dataset.pol); if (t) go('tab', t.id); });
+  if ($('#st-edit')) $('#st-edit').onclick = () => studyForm(s);
+  if ($('#st-show')) $('#st-show').onclick = () => presentStudy(s);
+  if ($('#st-teststart')) $('#st-teststart').onclick = () => studyTest(s, $('#st-test'));
+  if ($('#pl-save')) $('#pl-save').onclick = async () => {
+    const what = $('#pl-what').value.trim();
+    if (!what) return toast('何をやるかを書いてください');
+    const row = { session_id:s.id, user_email:S.me.email, user_name:S.me.full_name || S.me.email, dept:S.me.dept || null,
+      what, due_date:$('#pl-due').value || addDays(s.held_on, 30), done_criteria:$('#pl-done').value.trim() || null };
+    try { const r = await sbPost('kk_pledges', [row]); S.pledges.push(r[0]); toast('宣言しました'); studyBadge(); route(); }
+    catch { toast('保存できませんでした'); }
+  };
+  v.querySelectorAll('[data-plconf]').forEach(b => b.onclick = async () => {
+    const p = S.pledges.find(x => x.id === +b.dataset.plconf);
+    const patch = { confirmed_by:S.me.email, confirmed_at:new Date().toISOString() };
+    try { await sbPatch('kk_pledges', `id=eq.${p.id}`, patch); Object.assign(p, patch); route(); } catch { toast('保存できませんでした'); }
+  });
+  v.querySelectorAll('[data-plup]').forEach(b => b.onclick = async () => {
+    const p = S.pledges.find(x => x.id === +b.dataset.plup);
+    const pol = s.policies?.[0] || '経営方針';
+    const row = { term:CFG.TERM, policy_key:pol, basis_ref:`用語集勉強会 ${fmtD(s.held_on)} の実行宣言`,
+      basis_quote: s.term_ids.map(termById).filter(Boolean).map(t => t.raw).join('・') || null,
+      title:p.what.slice(0, 40), instruction:p.what, owner:p.user_name, due_date:p.due_date, done_criteria:p.done_criteria,
+      status:'todo', created_by:S.me.email, sort_order:99 };
+    try { const r = await sbPost('kk_actions', [row]); S.actions.push(r[0]);
+      await sbPatch('kk_pledges', `id=eq.${p.id}`, { action_id:r[0].id }); p.action_id = r[0].id;
+      toast(`「${pol}」の実行指示に追加しました`); route(); } catch { toast('追加できませんでした'); }
+  });
+  if ($('#st-prepn')) {
+    const ids = s.term_ids;
+    if (!ids.length) { $('#st-prepn').textContent = '—'; return; }
+    sbGet('kk_reads', `select=user_email,section_id&section_id=in.(${ids.map(i => encodeURIComponent('"' + i + '"')).join(',')})`)
+      .then(rows => { const by = {}; rows.forEach(r => (by[r.user_email] ||= new Set()).add(r.section_id));
+        $('#st-prepn').textContent = Object.values(by).filter(x => x.size >= ids.length).length + '人'; })
+      .catch(() => { $('#st-prepn').textContent = '—'; });
+  }
+}
+function studyForm(s) {
+  const box = $('#st-form'); s = s || {};
+  const chosen = new Set(s.term_ids || []);
+  const pols = S.tabs.filter(t => t.source !== 'rules' && !String(t.id).startsWith('paper:')).map(t => t.title.trim());
+  const draw = q => {
+    const list = q ? (S.terms || []).filter(t => t.name.includes(q)).slice(0, 40) : [...chosen].map(termById).filter(Boolean);
+    return list.map(t => `<label class="pk"><input type="checkbox" value="${esc(t.id)}" ${chosen.has(t.id) ? 'checked' : ''}> ${esc(t.raw)}</label>`).join('') || '<span class="muted">用語を検索して選んでください</span>';
+  };
+  box.innerHTML = `<div class="card actedit">
+    <div class="eyebrow">${s.id ? '勉強会を編集' : '勉強会を作る'}</div>
+    <div class="fgrid2"><div class="field"><label>開催日</label><input type="date" id="sf-date" value="${esc(s.held_on || '')}"></div>
+      <div class="field"><label>テーマ（任意）</label><input type="text" id="sf-title" value="${esc(s.title || '')}" placeholder="例：1月 お客様第一主義の用語"></div></div>
+    <div class="field"><label>今月の用語（3〜5語）　選択中：<span id="sf-n">${chosen.size}</span>語</label>
+      <input type="text" id="sf-q" placeholder="用語を検索（例：粗利、環境整備）"><div id="sf-terms" class="pkwrap">${draw('')}</div></div>
+    <div class="field"><label>つながる方針（任意・複数可）</label><select id="sf-pol" multiple size="5">${pols.map(p => `<option ${s.policies?.includes(p) ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>
+    <div style="display:flex;gap:8px"><button class="btn shu" id="sf-save">保存</button><button class="btn ghost" id="sf-cancel">やめる</button></div></div>`;
+  $('#sf-terms').addEventListener('change', e => { if (e.target.checked) chosen.add(e.target.value); else chosen.delete(e.target.value); $('#sf-n').textContent = chosen.size; });
+  $('#sf-q').oninput = e => { $('#sf-terms').innerHTML = draw(e.target.value.trim()); };
+  $('#sf-cancel').onclick = () => { box.innerHTML = ''; };
+  $('#sf-save').onclick = async () => {
+    const row = { term:CFG.TERM, held_on:$('#sf-date').value, title:$('#sf-title').value.trim() || null,
+      term_ids:[...chosen], policies:[...$('#sf-pol').selectedOptions].map(o => o.value), include_part:true };
+    if (!row.held_on) return toast('開催日を入れてください');
+    if (!row.term_ids.length) return toast('用語を1つ以上選んでください');
+    try {
+      if (s.id) { await sbPatch('kk_study_sessions', `id=eq.${s.id}`, row); Object.assign(s, row); }
+      else { row.created_by = S.me.email; const r = await sbPost('kk_study_sessions', [row]); S.studies.push(r[0]); s = r[0]; }
+      S.studies.sort((a, b) => a.held_on < b.held_on ? 1 : -1);
+      toast('保存しました'); studyBadge(); go('study', s.id);
+    } catch { toast('保存できませんでした'); }
+  };
+  box.scrollIntoView({ behavior:'smooth' });
+}
+
+/* ---------- 事後テスト ---------- */
+async function studyTest(s, box) {
+  const terms = s.term_ids.map(termById).filter(Boolean);
+  box.innerHTML = nobuSay('<span class="typing"><i></i><i></i><i></i></span> 今月の用語から問題を用意しています');
+  let qs;
+  try {
+    const out = await aiCall({
+      system: '株式会社アースコムの社内AI「社長AI」。用語集勉強会の確認テストを作る。出力はJSONのみ。前置きやコードブロックは書かない。',
+      prompt: `次の用語集の説明だけを根拠に、4択問題を作ってください。用語ごとに1問、合計${Math.min(terms.length, 5)}問。
+条件：
+- 「意味」だけでなく「なぜそうするのか」「現場でどう使うか」を問う問題を半分以上にする。
+- 説明に書かれている内容だけで正解が1つに決まること。引っかけにしない。
+- explain は正解の理由（100字以内）。answer は正解の番号（0〜3）。
+{"questions":[{"term":"...","q":"...","choices":["...","...","...","..."],"answer":0,"explain":"..."}]}
+
+${terms.slice(0, 5).map(t => `【${t.name}】\n${(t.text || '').slice(0, 900)}`).join('\n\n')}`,
+      max_tokens: 2200
+    });
+    qs = (parseJSON(out).questions || []).slice(0, 5);
+    if (!qs.length) throw new Error('empty');
+  } catch {
+    box.innerHTML = nobuSay('いまは問題を用意できませんでした。少し時間をおいて、もう一度お試しください。') + '<button class="btn ghost sm" id="st-retry">もう一度</button>';
+    $('#st-retry').onclick = () => studyTest(s, box); return;
+  }
+  const res = new Array(qs.length).fill(null);
+  box.innerHTML = qs.map((q, i) => `<div class="qitem" data-qi="${i}"><div class="qn">Q${i + 1} / ${qs.length}　${esc(q.term || '')}</div>
+      <div class="qq">${esc(q.q)}</div>${q.choices.map((c, j) => `<button class="choice" data-c="${j}"><span class="mk">${'ABCD'[j]}</span>${esc(c)}</button>`).join('')}
+      <div class="qfoot"></div></div>`).join('') + '<div id="st-sum"></div>';
+  box.querySelectorAll('.qitem').forEach(el => {
+    const i = +el.dataset.qi, q = qs[i];
+    el.querySelectorAll('.choice').forEach(b => b.onclick = async () => {
+      const ok = +b.dataset.c === +q.answer; res[i] = ok;
+      el.querySelectorAll('.choice').forEach(x => { x.disabled = true; if (+x.dataset.c === +q.answer) x.classList.add('ok'); else if (x === b) x.classList.add('ng'); });
+      el.querySelector('.qfoot').innerHTML = nobuSay((ok ? 'その通りです。' : '正解は ' + 'ABCD'[+q.answer] + ' です。') + `<div class="explain">${esc(q.explain || '')}</div>`, '解説');
+      if (res.every(r => r !== null)) {
+        const c = res.filter(Boolean).length;
+        const row = { session_id:s.id, user_email:S.me.email, user_name:S.me.full_name || S.me.email, correct:c, total:qs.length,
+          detail: qs.map((x, k) => ({ term:x.term, ok:res[k] })) };
+        try { const r = await sbPost('kk_study_tests', [row]); S.studyTests.push(r[0]); } catch {}
+        $('#st-sum').innerHTML = nobuSay(`${qs.length}問中${c}問正解です。${c === qs.length ? '次は実行宣言で、自分の仕事に落とし込みましょう。' : '解説を読み直してから、実行宣言に進みましょう。'}`);
+      }
+    });
+  });
+}
+
+/* ---------- 当日の画面（会議室に映す） ---------- */
+function presentStudy(s) {
+  const terms = s.term_ids.map(termById).filter(Boolean);
+  const prev = prevStudyOf(s), prevPls = prev ? (S.pledges || []).filter(p => p.session_id === prev.id) : [];
+  const usedIn = t => {
+    const out = [];
+    for (const sec of S.sections) {
+      if (sec.source === 'rules' || !sec.body_text?.includes(t.name)) continue;
+      const sent = sec.body_text.split(/(?<=。)|\n/).find(x => x.includes(t.name));
+      const tab = S.tabs.find(x => x.id === sec.tab_id);
+      out.push({ pol: (tab?.title || sec.title).trim(), sent: (sent || '').trim().slice(0, 90) });
+      if (out.length >= 3) break;
+    }
+    return out;
+  };
+  const slides = [
+    `<div class="pz-c"><div class="pz-eb">用語集勉強会　${esc(fmtD(s.held_on))}</div><h1>${esc(s.title || '今月の用語')}</h1>
+      <div class="pz-chips">${terms.map(t => `<span>${esc(t.raw)}</span>`).join('')}</div></div>`,
+    `<div class="pz-c"><div class="pz-eb">前回の実行宣言　ふりかえり</div>
+      ${prev ? `<div class="pz-stats">${Object.entries(PLEDGE_ST).map(([k, v]) => `<div><b style="color:${v.c}">${prevPls.filter(p => p.done_state === k).length}</b><span>${v.l}</span></div>`).join('')}
+        <div><b>${prevPls.filter(p => !p.done_state).length}</b><span>未入力</span></div></div>
+        <p class="pz-sub">前回 ${esc(fmtD(prev.held_on))}　宣言 ${prevPls.length}件</p>` : '<p class="pz-sub">今回が最初の勉強会です。</p>'}</div>`,
+    ...terms.map((t, i) => `<div class="pz-c pz-term"><div class="pz-eb">今月の用語 ${i + 1} / ${terms.length}</div><h1>${esc(t.raw)}</h1>
+      <div class="pz-body article">${t.html || esc(t.text)}</div>
+      ${usedIn(t).length ? `<div class="pz-used"><div class="pz-eb">経営計画書のどこに出てくるか</div>${usedIn(t).map(u => `<p><b>${esc(u.pol)}</b>　${esc(u.sent)}</p>`).join('')}</div>` : ''}</div>`),
+    `<div class="pz-c"><div class="pz-eb">最後の10分</div><h1>実行宣言</h1>
+      <p class="pz-sub">経営計画書アプリ → 左メニュー「用語集勉強会」→「実行宣言」<br>自分の仕事で、この30日に何をやるかを1つ書いてください。</p></div>`
+  ];
+  let i = 0;
+  const ov = document.createElement('div'); ov.className = 'pz';
+  const draw = () => { ov.innerHTML = `${slides[i]}<div class="pz-nav"><button data-pz="-1">← 前へ</button><span>${i + 1} / ${slides.length}</span><button data-pz="1">次へ →</button><button data-pz="x">閉じる</button></div>`;
+    hydrateImages?.(ov);
+    ov.querySelectorAll('[data-pz]').forEach(b => b.onclick = () => b.dataset.pz === 'x' ? close() : move(+b.dataset.pz)); };
+  const move = d => { i = Math.max(0, Math.min(slides.length - 1, i + d)); draw(); };
+  const key = e => { if (e.key === 'ArrowRight' || e.key === ' ') move(1); else if (e.key === 'ArrowLeft') move(-1); else if (e.key === 'Escape') close(); };
+  const close = () => { document.removeEventListener('keydown', key); ov.remove(); document.exitFullscreen?.().catch(() => {}); };
+  document.addEventListener('keydown', key);
+  document.body.appendChild(ov); draw();
+  ov.requestFullscreen?.().catch(() => {});
 }
 
 const ICONS = {
