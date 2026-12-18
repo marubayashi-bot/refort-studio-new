@@ -166,7 +166,8 @@ main{max-width:1320px;margin:0 auto;padding:22px 20px 70px}
 .deal .row2{display:flex;align-items:center;gap:6px;margin-top:7px;flex-wrap:wrap}
 .chip{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px;letter-spacing:.02em}
 .chip.go{background:var(--go-bg);color:var(--go)} .chip.warn{background:var(--warn-bg);color:var(--warn)}
-.chip.stop{background:var(--stop-bg);color:var(--stop)} .chip.neutral{background:#eef2f7;color:var(--muted)}
+.chip.stop{background:var(--stop-bg);color:var(--stop)}
+.sa-svy{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.sa-svy label{flex:0 0 auto}#svyHead{display:inline-flex;gap:6px;align-items:center} .chip.neutral{background:#eef2f7;color:var(--muted)}
 .empty-lane{color:var(--muted);font-size:11.5px;text-align:center;padding:18px 6px;border:1px dashed var(--line2);border-radius:8px}
 
 /* ===== 発電事業者別ツリー ===== */
@@ -2572,6 +2573,10 @@ const COL_DEFS=[
     cell:(d,c)=>`<span class="chip neutral" style="background:${c.st.c}22;color:${c.st.c}" title="${esc(c.st.d||'')}">${c.st.n}</span>${c.st.cph&&c.st.code!==c.st.pcode?' <span class="hint">'+c.st.pcode+'</span>':''}`,
     csv:(d,c)=>c.st.n,
     edit:{type:'select',get:d=>phaseNorm(d).stage,set:(d,v)=>{d.stage=v;},options:d=>phasesFor(d).map(x=>[x.k,stageOf(x.k,d).n])}},
+  {k:'survey',label:'現調（20日ルール）',
+    cell:d=>{ const x=surveyInfo(d), u=(d.siteAI&&d.siteAI.url)||'';
+      return (u?`<a href="${esc(u)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📷 開く</a> `:'<span class="hint">未登録</span> ')+(x.has?surveyBadge(d):''); },
+    csv:d=>{ const x=surveyInfo(d); return x.has? x.sd+' / '+x.label : ''; }},
   {k:'model',label:'事業モデル',cell:d=>esc(PHASE_SETS[phaseSetKey(d)].label),csv:d=>PHASE_SETS[phaseSetKey(d)].label},
   {k:'cph',label:'共通フェーズ',cell:(d,c)=>esc(c.st.pn),csv:(d,c)=>c.st.pn},
   {k:'category',label:'区分（カテゴリ）',cell:d=>esc(ledCat(d)),csv:d=>ledCat(d),
@@ -2615,7 +2620,7 @@ const COL_DEFS=[
 ];
 const COL_MAP={}; COL_DEFS.forEach(c=>COL_MAP[c.k]=c);
 const COL_PRESET_NAME={'':'全件','secondary':'セカンダリー物件','hv_refort':'高圧リフォート進捗'};
-const COL_STD=['name','customer','location','owner','stage','fit','netfit','dc','gen','irr','verdict','due','amount','updated'];
+const COL_STD=['name','customer','location','owner','stage','survey','fit','netfit','dc','gen','irr','verdict','due','amount','updated'];
 const COL_DEFAULTS={
   '':COL_STD.slice(),
   'secondary':COL_STD.slice(),
@@ -3163,6 +3168,8 @@ function renderDeal(){
       <button class="btn btn-line btn-sm" id="undoImpBtn" style="display:none">↩ 取込を元に戻す</button>
       <button class="btn btn-line btn-sm" id="sheetBtn">📄 提案シート</button>
       <button class="btn btn-line btn-sm" id="riskBtn">📉 放置リスク比較</button>
+      <button class="btn btn-line btn-sm" id="svyBtn" title="${(curDeal.siteAI&&curDeal.siteAI.url)?'現調スライドを新しいタブで開きます':'現調スライドのURLが未登録です（現調AIチェックのタブで登録）'}">📷 現調スライド${(curDeal.siteAI&&curDeal.siteAI.url)?'':'（未登録）'}</button>
+      <span id="svyHead">${svyHeadHTML(curDeal)}</span>
       <button class="btn btn-gold btn-sm" id="allBtn">📦 リフォート提案（一括）</button>
       <button class="btn btn-gold btn-sm" id="allBtnSK">📦 セカンダリーRF提案（一括）</button>
       <button class="btn btn-gold btn-sm" id="boardBtn" title="お客様の役員会でご説明いただくための1冊を、案件の数字から自動で作ります">🏛 役員会説明パック</button>
@@ -3202,6 +3209,8 @@ function renderDeal(){
   $('#allBtn').onclick=()=>openAllSheets(curDeal,'rf');
   $('#allBtnSK').onclick=()=>openAllSheets(curDeal,'sk');
   { const bb=$('#boardBtn'); if(bb) bb.onclick=()=>openAllSheets(curDeal,'rf','board'); }
+  { const sv=$('#svyBtn'); if(sv) sv.onclick=()=>{ const u=curDeal.siteAI&&curDeal.siteAI.url;
+      if(u) window.open(u,'_blank','noopener'); else { resTab='site'; renderResults(); toast('現調スライドのURLを「現調AIチェック」に登録してください'); } }; }
   $('#excelBtn').onclick=()=>$('#fileExcelCur').click();
   const ub=$('#undoImpBtn');
   if(ub){ ub.style.display=(lastImportUndo&&lastImportUndo.id===curDeal.id)?'':'none'; ub.onclick=undoLastImport; }
@@ -6412,6 +6421,52 @@ const SA_SEV_ORD={'高':0,'中':1,'低':2};
 let saFiles=[], saBusy=false, saFilter='open';
 function siteHighCount(d){ const r=d&&d.siteAI&&d.siteAI.result; if(!r||!Array.isArray(r.concerns))return 0;
   const st=d.siteAI.st||{}; return r.concerns.filter(c=>c.severity==='高'&&!['解消','対象外'].includes(st[c.id]||'未対応')).length; }
+/* ===== 現調スライドの活用（2026.12.18）
+   ①どこからでもワンクリックで開く ②URLを入れた日＝現調日として「20日ルール」（現調から20日以内に提案）を管理し、提案タスクを自動登録
+   ③GoogleスライドのURLからPDFを直接ダウンロード ===== */
+const SURVEY_RULE_DAYS=20;
+const ymdL=dt=>dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
+const addDaysYmd=(ymd,k)=>{ const x=new Date(ymd+'T00:00:00'); x.setDate(x.getDate()+k); return ymdL(x); };
+function slidePdfUrl(u){
+  u=String(u||'').trim(); let m;
+  if((m=u.match(/docs\.google\.com\/presentation\/d\/([\w-]+)/))) return 'https://docs.google.com/presentation/d/'+m[1]+'/export/pdf';
+  if((m=u.match(/drive\.google\.com\/file\/d\/([\w-]+)/))||(m=u.match(/drive\.google\.com\/open\?id=([\w-]+)/))) return 'https://drive.google.com/uc?export=download&id='+m[1];
+  if(/^https?:\/\/\S+\.pdf(\?|#|$)/i.test(u)) return u;
+  return '';
+}
+function surveyInfo(d){
+  const S=(d&&d.siteAI)||{}, url=S.url||'', sd=S.surveyDate||S.urlAt||'', prop=S.propAt||'';
+  if(!sd) return {has:false,url};
+  const days=Math.floor((new Date(ymdL(new Date())+'T00:00:00')-new Date(sd+'T00:00:00'))/864e5);
+  const limit=addDaysYmd(sd,SURVEY_RULE_DAYS), closed=(d.stage==='won'||d.stage==='lost');
+  const state=prop?'done':closed?'closed':days>SURVEY_RULE_DAYS?'over':days>=SURVEY_RULE_DAYS-5?'soon':'ok';
+  const left=SURVEY_RULE_DAYS-days;
+  const label=state==='done'? '提案済（'+fmtDate(prop)+'・現調から'+Math.max(0,Math.floor((new Date(prop+'T00:00:00')-new Date(sd+'T00:00:00'))/864e5))+'日）'
+    : state==='closed'? '現調 '+fmtDate(sd)
+    : state==='over'? '20日超過（現調から'+days+'日）'
+    : '提案まで残り'+left+'日（'+fmtDate(limit)+'まで）';
+  return {has:true,url,sd,prop,days,limit,state,label};
+}
+function surveyBadge(d){ const x=surveyInfo(d); if(!x.has) return '';
+  const cls=x.state==='over'?'stop':x.state==='soon'?'warn':x.state==='done'?'go':'neutral';
+  return `<span class="chip ${cls}" title="20日ルール：現調から${SURVEY_RULE_DAYS}日以内に提案">${x.state==='over'?'⚠ ':''}${esc(x.label)}</span>`; }
+/* 現調の提案タスク（案件ごとに1件・IDを固定）。現調日が変われば期限も合わせ、提案日を入れたら完了にする */
+async function syncSurveyTask(d){
+  if(!taskCloud||!d) return;
+  const x=surveyInfo(d), id='svy-'+d.id, t=TASKS.find(z=>z.id===id);
+  if(!x.has) return;
+  if(x.prop){ if(t&&tkOpen(t)){ const prev=t.st; t.st='done'; t.doneAt=x.prop; t.upd=Date.now(); if(await tkPut(t)) await cwAfterChange(t,prev); } return; }
+  if(t){ if(tkOpen(t)&&t.due!==x.limit){ t.due=x.limit; t.t='現調後の提案（20日ルール）：'+fmtDate(x.limit)+'までに提案'; t.upd=Date.now(); await tkPut(t); } return; }
+  if(x.state==='closed') return;
+  const nt={id,t:'現調後の提案（20日ルール）：'+fmtDate(x.limit)+'までに提案',cond:'提案書を提出し、決裁者同席で説明する（現調日 '+fmtDate(x.sd)+'）',due:x.limit,
+    st:'todo',src:'査定スタジオ（現調）',owner:(d.inputs&&d.inputs.owner)||'',made:ymdL(new Date()),
+    dealId:d.id,dealName:d.name||'',leadId:d.leadId||null,leadName:d.leadName||'',app:'refort',upd:Date.now()};
+  if(await tkPut(nt)){ TASKS.push(nt); await cwOnCreate(nt); toast('現調後の提案タスクを登録しました（期限 '+fmtDate(x.limit)+'・商談ボードにも表示）'); }
+}
+function svyHeadHTML(d){ const u=d&&d.siteAI&&d.siteAI.url, pu=slidePdfUrl(u);
+  return (pu?`<a class="btn btn-line btn-sm" href="${esc(pu)}" target="_blank" rel="noopener" title="GoogleスライドをPDFでダウンロードします（Googleにログインしている必要があります）">⬇ PDF</a> `:'')+surveyBadge(d); }
+function rerenderHead(){ const d=curDeal; if(!d) return; const h=$('#svyHead'); if(h) h.innerHTML=svyHeadHTML(d);
+  const b=$('#svyBtn'); if(b) b.textContent='📷 現調スライド'+((d.siteAI&&d.siteAI.url)?'':'（未登録）'); }
 function siteWarnText(d){ const k=siteHighCount(d); return k? '⚠ 現調AIチェックで重要度「高」の懸念が'+k+'件未解消です（案件画面で確認）' : ''; }
 async function aiToken(){
   try{ const c=(window.EC&&EC.supabase)||sb; if(c&&c.auth){ const {data}=await c.auth.getSession(); if(data&&data.session&&data.session.access_token) return data.session.access_token; } }catch(e){}
@@ -6545,7 +6600,13 @@ function siteHTML(){
     架台の歪み・キュービクルの盗難対策・フェンスのツタなど、提案後に「想定外」になりやすい点を、根拠のページ・提案前に確認すること・見積への反映案つきで一覧にします。
     <br><span class="pd-note">※AIの読み取りは参考情報です。最終判断は現調担当・技術者が行ってください。結果は売電収入・回収年数・IRR・提案書などの計算には使いません。</span></div>
   <div class="sa-in"><label>現調スライドのURL（Googleスライド等・リンクとして保存）<input type="url" id="saUrl" placeholder="https://docs.google.com/presentation/d/…" value="${esc(url)}"></label>
-    ${url?`<a class="btn btn-line btn-sm" href="${esc(url)}" target="_blank" rel="noopener">↗ スライドを開く</a>`:'<span></span>'}</div>
+    ${url?`<a class="btn btn-line btn-sm" href="${esc(url)}" target="_blank" rel="noopener">↗ スライドを開く</a>`:'<span></span>'}
+    ${slidePdfUrl(url)?`<a class="btn btn-line btn-sm" href="${esc(slidePdfUrl(url))}" target="_blank" rel="noopener" title="Googleスライドを開かずにPDFで保存します（Googleにログインしている必要があります）">⬇ PDFで取得</a>`:''}</div>
+  <div class="sa-in sa-svy"><label>現調日<input type="date" id="saSvy" value="${esc(S.surveyDate||S.urlAt||'')}"></label>
+    <label>提案日<input type="date" id="saProp" value="${esc(S.propAt||'')}"></label>
+    <button class="btn btn-line btn-sm" id="saPropToday">今日提案した</button>
+    ${surveyBadge(d)||'<span class="pd-note">URLを入れた日が現調日になります（変更可）</span>'}</div>
+  <div class="pd-note" style="margin:-4px 0 8px">20日ルール：現調日から${SURVEY_RULE_DAYS}日以内に提案。URLを登録すると「現調後の提案」タスクが自動で入り（商談ボード・Chatworkにも反映）、提案日を入れると完了になります。PDFで取得したファイルは、下の枠にドロップするとAIチェックにも使えます。</div>
   <div class="sa-drop" id="saDrop"><b>📎 現調スライドのPDF・現地写真をここにドロップ</b>（またはクリックして選択／複数可・最大${SA_MAX_PAGES}ページ）<br>
     <span class="pd-note">Googleスライドは「ファイル → ダウンロード → PDF ドキュメント」で保存したPDFを入れてください</span>
     <input type="file" id="saFile" accept="application/pdf,image/*" multiple style="display:none"></div>
@@ -6593,7 +6654,12 @@ function siteHTML(){
 function wireSite(){
   const d=curDeal; if(!d) return;
   const S=()=>(d.siteAI||(d.siteAI={}));
-  const u=$('#saUrl'); if(u) u.onchange=e=>{ S().url=e.target.value.trim(); markDirty(); renderResults(); };
+  const u=$('#saUrl'); if(u) u.onchange=e=>{ const v=e.target.value.trim(); S().url=v;
+    if(v&&!S().urlAt) S().urlAt=ymdL(new Date());   /* 初めてURLを入れた日＝現調日（既定） */
+    markDirty(); renderResults(); rerenderHead(); syncSurveyTask(d); };
+  const sv=$('#saSvy'); if(sv) sv.onchange=e=>{ S().surveyDate=e.target.value||''; markDirty(); renderResults(); rerenderHead(); syncSurveyTask(d); };
+  const pp=$('#saProp'); if(pp) pp.onchange=e=>{ S().propAt=e.target.value||''; markDirty(); renderResults(); rerenderHead(); syncSurveyTask(d); };
+  const pt=$('#saPropToday'); if(pt) pt.onclick=()=>{ S().propAt=ymdL(new Date()); markDirty(); renderResults(); rerenderHead(); syncSurveyTask(d); };
   const drop=$('#saDrop'), fi=$('#saFile');
   const setFiles=fl=>{ saFiles=[...fl].filter(f=>/\.pdf$/i.test(f.name)||/^image\//.test(f.type));
     const box=$('#saFiles'); if(box) box.innerHTML=saFiles.length?'選択中：'+saFiles.map(f=>esc(f.name)).join('、'):'<span style="color:var(--stop)">PDFか画像を選んでください</span>'; };
@@ -7344,9 +7410,14 @@ function closeAll(){ $('#allOverlay').classList.remove('show'); $('#allRoot').in
    ▼更新のしかた：APP_VERSION を上げて、CHANGELOG の先頭に1行足すだけ。
      ヘッダーのバージョン表示・更新履歴・「新着」印はすべて自動で反映されます。
    ======================================================== */
-const APP_VERSION = '2026.12.18';
+const APP_VERSION = '2026.12.18b';
 
 const CHANGELOG = [
+  ['2026.12.18b', [
+    '<b>現調スライドを、どこからでもワンクリックで開けるようにしました。</b>案件画面の上に「📷 現調スライド」ボタン、案件一覧に「現調（20日ルール）」列を追加（一覧の列は「列の設定」で表示・非表示を変えられます）',
+    '<b>20日ルール（現調から20日以内に提案）を管理します。</b>現調AIチェックで現調スライドのURLを入れた日が「現調日」になり（変更可）、「現調後の提案」タスクが期限つきで自動登録されます（商談ボード・Chatworkにも反映）。提案日を入れるか「今日提案した」を押すと完了。残り5日で黄色、超過で赤の表示になります',
+    '<b>GoogleスライドのURLからPDFを直接ダウンロードできます。</b>「⬇ PDFで取得」を押すと、スライドを開かずにPDFが保存されます（Googleにログインしている必要があります）。保存したPDFはそのまま現調AIチェックに入れられます',
+  ]],
   ['2026.12.18', [
     '<b>役員会説明パックを「本編＋付録」の構成にしました。</b>要約〜ご判断事項（本編）を先に、お見積・年別シミュレーション・月別発電量・何もしない場合との比較・卒FIT後比較・税の扱いは「付録」の扉ページの後ろにまとめます。放置リスクのページは、役員会向けに見出しを「何もしない場合との比較」にしました',
     '<b>役員会説明パックの主役の数字を「純効果（FIT期間）」1本にしました。</b>純効果＝FIT期間の増収 − 工事代 − 工事中の売電停止分 − 保守費（入力した年額）。要約・シナリオ比較・リスクのページがすべて同じ数字になります',
