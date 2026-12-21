@@ -851,7 +851,7 @@ const IMG = { coach:'data:image/webp;base64,UklGRo6GAABXRUJQVlA4WAoAAAAQAAAAhwEA
 function coachSay(title, body, opt={}){ return `<div class="coach"${opt.style?` style="${opt.style}"`:''}><div class="av"><img src="${IMG.coachHead}" alt="AIコーチ"></div><div class="bub">${title?`<span class="who">${esc(title)}</span>`:''}<div${opt.pre?' style="white-space:pre-wrap"':''}>${body}</div></div></div>`; }
 const VIEWS = {};
 let CURRENT = { view:'home', arg:null };
-function go(view,arg){ if (view!=='roleplay' && typeof ttsStop==='function') ttsStop(); CURRENT={view,arg}; const mn=document.getElementById('main'); mn.onclick=mn.oninput=mn.onchange=null; document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view)); window.scrollTo(0,0); VIEWS[view](arg); renderKpiMini(); try{ localStorage.setItem('scai_visited_'+view,'1'); markNavNew(); }catch(e){} if (view!=='course' && typeof autoStamps==='function') setTimeout(autoStamps,400); }
+function go(view,arg){ if (view!=='roleplay' && typeof ttsStop==='function'){ ttsStop(); try{ MIC.paused=false; MIC.on=false; MIC.rec?.abort(); }catch(e){} } CURRENT={view,arg}; const mn=document.getElementById('main'); mn.onclick=mn.oninput=mn.onchange=null; document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view)); window.scrollTo(0,0); VIEWS[view](arg); renderKpiMini(); try{ localStorage.setItem('scai_visited_'+view,'1'); markNavNew(); }catch(e){} if (view!=='course' && typeof autoStamps==='function') setTimeout(autoStamps,400); }
 document.getElementById('nav').addEventListener('click',e=>{ const b=e.target.closest('button[data-v]'); if(b) go(b.dataset.v); });
 const banner = () => { if (LOCAL && !document.getElementById('localNote')){ const n=document.createElement('div'); n.id='localNote'; n.className='localnote no-print'; n.innerHTML='ブラウザ内に保存中（Supabaseテーブル未作成）。sales-coach-setup.sql を実行すると全社共有になります。 <button class="btn sm" style="margin-left:6px" onclick="this.parentElement.remove()">閉じる</button>'; document.body.appendChild(n); } return ''; };
 
@@ -1375,7 +1375,7 @@ ${RP.challenge?`難易度：学習コース「${RP.challenge.level}」。この�
   : 'ルール：1回の発言は40〜120字の話し言葉。営業の回答が数字だけ・根拠が曖昧・押し売りなら追撃する。実績→技術的根拠→無料診断の順で筋の通った説明を受けたら、少しずつ態度を軟化させる。お客様として以外の発言（解説や採点）はしない。'}`;
 }
 async function rpSend(){
-  const v=$('#rpIn').value.trim(); if(!v) return; ttsStop();
+  const v=jaClean($('#rpIn').value); if(!v) return; ttsStop();
   RP.log.push({role:'user',content:v}); $('#rpIn').value=''; drawChat();
   $('#chat').insertAdjacentHTML('beforeend','<div class="msg c typing" id="typing"><span class="who">お客様（AI）</span><span class="tdots"><i></i><i></i><i></i></span></div>'); $('#chat').scrollTop=$('#chat').scrollHeight;
   $('#send').disabled=true;
@@ -1433,14 +1433,28 @@ function myRpHistory(){
   if(!rows.length) return '';
   return `<div class="panel"><h2>あなたのロープレ履歴</h2><p class="small muted" style="margin-top:-6px">行を押すと、AIの評価・直す点・模範回答を見返せます。</p><div class="scroll"><table><tr><th>日付</th><th>区分</th><th>テーマ</th><th class="n">点数</th><th>判定</th><th>前回課題</th></tr>${rows.map(r=>{ const pc=r.feedback?.previous_check||[]; const ok=pc.filter(c=>c.status==='改善').length; return `<tr class="clickrow" data-rp="${r.id}"><td>${fmtDate(r.created_at)}</td><td><span class="tag">${esc(rpType(r))}</span></td><td>${esc(r.category)}<div class="small muted">「${esc(r.objection)}」</div></td><td class="n">${r.score}</td><td><span class="tag ${r.passed?'green':'red'}">${r.passed?'合格':'再挑戦'}</span></td><td class="small">${pc.length?`改善 ${ok}/${pc.length}`:'-'}</td></tr>`; }).join('')}</table></div></div>`;
 }
-function setupMic(){
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition; const rec=new SR(); rec.lang='ja-JP'; rec.interimResults=false; rec.continuous=true;
-  let on=false; const b=$('#mic');
-  rec.onresult=e=>{ for(let i=e.resultIndex;i<e.results.length;i++) if(e.results[i].isFinal) $('#rpIn').value+=e.results[i][0].transcript; };
-  rec.onend=()=>{ on=false; b.textContent='🎤 音声'; };
-  b.onclick=()=>{ if(on){ rec.stop(); } else { ttsStop(); rec.start(); on=true; b.textContent='■ 停止'; } };
+/* 音声入力：AIが話している間は聞き取りを止め、話し終わってから再開する（AIの声を拾わない） */
+const MIC = { rec:null, on:false, paused:false };
+/* 音声認識の「太 陽 光 の」のような1文字ずつの空白を詰める */
+function jaClean(t){
+  return String(t||'').replace(/[ \u3000]+/g,' ')
+    .replace(/([^\x00-\x7F]) (?=[^\x00-\x7F])/g,'$1')
+    .replace(/([^\x00-\x7F]) (?=[0-9A-Za-z%])/g,'$1')
+    .replace(/([0-9A-Za-z%]) (?=[^\x00-\x7F])/g,'$1').trim();
 }
-
+function micPause(){ if (MIC.rec && MIC.on){ MIC.paused=true; try{ MIC.rec.abort(); }catch(e){} } }
+function micResume(){ if (!MIC.rec || !MIC.paused) return; setTimeout(()=>{ if (!MIC.paused || TTS.speaking) return; MIC.paused=false; try{ MIC.rec.start(); MIC.on=true; }catch(e){} micLabel(); }, 500); }
+function micLabel(){ const b=$('#mic'); if(!b) return; b.textContent = MIC.paused ? '⏸ AIが話し中' : MIC.on ? '■ 停止' : '🎤 音声'; }
+function setupMic(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  try{ MIC.rec?.abort(); }catch(e){}
+  const rec=new SR(); rec.lang='ja-JP'; rec.interimResults=false; rec.continuous=true;
+  MIC.rec=rec; MIC.on=false; MIC.paused=false;
+  rec.onresult=e=>{ if (TTS.speaking || MIC.paused) return; for(let i=e.resultIndex;i<e.results.length;i++) if(e.results[i].isFinal){ const box=$('#rpIn'); if(box) box.value = jaClean(box.value + e.results[i][0].transcript); } };
+  rec.onend=()=>{ if (MIC.paused) { micLabel(); return; } MIC.on=false; micLabel(); };
+  $('#mic').onclick=()=>{ if(MIC.on||MIC.paused){ MIC.paused=false; MIC.on=false; try{ rec.stop(); }catch(e){} micLabel(); } else { ttsStop(); try{ rec.start(); MIC.on=true; }catch(e){} micLabel(); } };
+  micLabel();
+}
 
 /* ============ AIロープレの声（2.5.0） ============
    ・お客様の発言の先頭に〈感情〉を付けさせ、表示からは外して声の調子に使う
@@ -1455,10 +1469,11 @@ function splitEmo(t){
 const TTS = { on: (()=>{ try{ return localStorage.getItem('scai_tts')!=='off'; }catch(e){ return true; } })(), audio:null, provider:'', noCloud:false, cache:new Map() };
 const TTS_URL = () => String(CFG.ai||'').replace(/\/ai(\?.*)?$/, '/tts');
 const rpGender = () => /受付|担当者が不在|事務/.test(RP?.category||'') ? 'female' : 'male';
-function ttsStop(){ try{ TTS.audio?.pause(); }catch(e){} TTS.audio=null; try{ speechSynthesis.cancel(); }catch(e){} document.querySelectorAll('.msg.speaking').forEach(x=>x.classList.remove('speaking')); }
+function ttsStop(){ TTS.speaking=false; try{ TTS.audio?.pause(); }catch(e){} TTS.audio=null; try{ speechSynthesis.cancel(); }catch(e){} document.querySelectorAll('.msg.speaking').forEach(x=>x.classList.remove('speaking')); }
 async function speakLine(text, emo, el){
   if (!text) return; ttsStop(); el?.classList.add('speaking');
-  const done = () => el?.classList.remove('speaking');
+  TTS.speaking = true; micPause(); micLabel();
+  const done = () => { el?.classList.remove('speaking'); TTS.speaking = false; micResume(); };
   const gender = rpGender(), key = gender+'|'+emo+'|'+text;
   if (!TTS.noCloud){
     try{
@@ -2856,8 +2871,12 @@ ${text.slice(0,40000)}`;
 /* ============ ⑪ 使い方ガイド・更新情報 ============
    ★アプリを改善したら、ここ（APP_VERSION・CHANGELOG・GUIDE）を必ず更新する。
      画面のガイド・NEW表示・更新のお知らせ・Chatwork文面はすべてここから自動で作られる。 */
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.5.1';
 const CHANGELOG = [
+  { v:'2.5.1', date:'2026-12-22', title:'音声入力がAIの声を拾わないようにしました', items:[
+    'お客様（AI）が話している間は音声入力を自動で一時停止し、話し終わると自動で再開します（ボタンに「⏸ AIが話し中」と表示）',
+    '音声入力の文字が「太 陽 光 の」のように1文字ずつ空く問題を直しました',
+    'ヘッドホンやイヤホンを使うと、さらに聞き取りが安定します' ]},
   { v:'2.5.0', date:'2026-12-22', title:'AIロープレのお客様がしゃべるようになりました', items:[
     'お客様（AI）の発言を音声で読み上げます。声は男性が中心で（受付・事務の場面は女性）、困惑・疑い・苛立ち・関心・納得などの感情を込めて話します',
     '吹き出しの🔊でもう一度聞けます。画面右上の「🔊 声あり／🔇 声なし」で切り替えられます',
