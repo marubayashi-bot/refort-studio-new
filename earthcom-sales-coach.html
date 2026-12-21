@@ -333,6 +333,16 @@ th.n{font-family:inherit;font-size:12px}
 }
 
 /* ===== FS DEBUT ===== */
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.db-study{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #EEF2F6}
+.db-study a{color:var(--blue)}
+.qz-q{border:1px solid #E1EAF3;border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.qz-q.ok{border-color:#BFE2D1;background:#F4FBF7}.qz-q.ng{border-color:#F2C9C4;background:#FEF7F6}
+.qz-c{display:flex;gap:8px;align-items:flex-start;padding:6px 4px;border-radius:8px;cursor:pointer;font-size:14px}.qz-c input{margin-top:4px}
+.qz-c.ans{background:var(--green-bg);font-weight:700}
+.qz-exp{margin-top:8px;font-size:13px}
+@media (max-width:900px){ .grid4{grid-template-columns:1fr 1fr} }
+
 .db-hero{background:#F3F6F9}
 .db-date{font-family:var(--num);font-size:clamp(30px,4vw,44px);font-weight:800;color:var(--navy);line-height:1.2;margin:4px 0 8px}
 .db-date span{font-size:.7em}
@@ -2759,8 +2769,14 @@ ${text.slice(0,40000)}`;
 /* ============ ⑪ 使い方ガイド・更新情報 ============
    ★アプリを改善したら、ここ（APP_VERSION・CHANGELOG・GUIDE）を必ず更新する。
      画面のガイド・NEW表示・更新のお知らせ・Chatwork文面はすべてここから自動で作られる。 */
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 const CHANGELOG = [
+  { v:'2.4.0', date:'2026-12-21', title:'FS DEBUTで勉強できるようになりました', items:[
+    '育成状況に【勉強する】タブを追加。項目ごとに教材を開いて、確認問題に答えて、AIロープレで練習できます',
+    '確認問題：ReFort実践勉強会（12/21改訂版）・リパワリング資料（現地工事）・公式実績数値・第19期の営業方針から、AIが毎回5問を出題します',
+    '合格基準は80%以上。合格すると本人評価をLEVEL2（理解）にでき、結果は進捗画面にも表示されます',
+    '技術編の項目からAIロープレへ直接移動できます',
+    '育成プログラム設定で、教材リンク・確認問題の対象・ロープレの対象・出題元の教材の文章を編集できます' ]},
   { v:'2.3.0', date:'2026-12-21', title:'FS DEBUT（フィールドセールス育成・認定）を追加', items:[
     'メニューに「FS DEBUT（育成・認定）」を追加。IS→FS転換コース（村田さん・荒井さん、第1回デビューテスト 2027/1/15）から運用します',
     '育成状況：総合習熟度・知識編／技術編／活用編・商談同行・LEVEL4到達数・AIロープレ合格数を1画面で確認',
@@ -2846,7 +2862,7 @@ const CHANGELOG = [
 const GUIDE = [
   { id:'debut', who:'FS DEBUT（新人・育成リーダー）', since:'2.3.0', when:'毎日の育成の終わり／同行・ロープレの直後',
     what:'FSデビューに向けた習熟度・商談同行・日別課題・試験を、新人ごとに1画面で管理します。',
-    steps:['上のボタンで対象者（村田さん・荒井さん）を選ぶ','【育成項目】で本人は自己評価、リーダーは担当領域の指導者評価（LEVEL1〜5）を入れる','同行したら【同行】で記録する（HubSpot案件IDも入れる）','【課題】で完了をチェックし、研修報告をChatworkにコピーして提出','リーダーは【試験】で模擬試験・本試験の点数を入れる'],
+    steps:['上のボタンで対象者（村田さん・荒井さん）を選ぶ','【勉強する】で教材を読み、確認問題（5問）に答える。技術編はAIロープレで練習する','【育成項目】で本人は自己評価、リーダーは担当領域の指導者評価（LEVEL1〜5）を入れる','同行したら【同行】で記録する（HubSpot案件IDも入れる）','【課題】で完了をチェックし、研修報告をChatworkにコピーして提出','リーダーは【試験】で模擬試験・本試験の点数を入れる'],
     tips:['判定は指導者評価が正です。「教えた」ではなく「一人でできた」でLEVEL4にします','本人と指導者の評価が2段階以上ずれると黄色になります。1on1で話し合ってください','AIロープレの結果は自動で反映されます'] },
   { id:'debutCeo', who:'FS DEBUT（社長）', since:'2.3.0', when:'週1回（週次報告の前）／認定の判断時',
     what:'社長が見るのは5項目だけ。間に合うか・つまずき・リーダーの実行・止まっている育成・社長判断事項を確認します。',
@@ -3130,7 +3146,7 @@ VIEWS.debut = (arg) => {
   if (!DBV.t || !P.trainees.includes(DBV.t)) DBV.t = P.trainees.includes(ME.name) ? ME.name : (P.trainees[0]||'');
   const t=DBV.t;
   if (!t){ $('#main').innerHTML=`${banner()}<h1>FS DEBUT</h1>${coachSay('育成対象者がいません','「育成プログラム設定」で対象者を登録してください。')}`; return; }
-  const tabs=[['prog','進捗'],['items','育成項目'],['acc','同行'],['task','課題'],['exam','試験']];
+  const tabs=[['prog','進捗'],['study','勉強する'],['items','育成項目'],['acc','同行'],['task','課題'],['exam','試験']];
   $('#main').innerHTML = `${banner()}<p class="eyebrow">FS DEBUT｜EARTHCOM SALES ACADEMY</p><h1>FS DEBUT 育成状況</h1>
   <p class="lead">「研修を受けた＝習得した」にはしない。習熟度・同行・試験で、デビューできる状態かを確かめます。</p>
   <div class="src-tabs" style="justify-content:flex-start;margin-top:0">${P.trainees.map(x=>`<button data-tr="${esc(x)}" class="${x===t?'on':''}">${esc(x)}</button>`).join('')}</div>
@@ -3141,16 +3157,17 @@ VIEWS.debut = (arg) => {
     const tr=e.target.closest('[data-tr]'); if (tr){ DBV.t=tr.dataset.tr; go('debut'); return; }
     const tb=e.target.closest('[data-dtab]'); if (tb){ DBV.tab=tb.dataset.dtab; go('debut'); return; }
   };
-  ({ prog:dbProg, items:dbItemsView, acc:dbAcc, task:dbTask, exam:dbExam })[DBV.tab](t);
+  ({ prog:dbProg, study:dbStudy, items:dbItemsView, acc:dbAcc, task:dbTask, exam:dbExam })[DBV.tab](t);
 };
 function dbProg(t){
   const P=dbP(), acc=accOf(t).length, rp=DATA.r.filter(r=>r.rep===t), al=dbAlerts().filter(a=>a.t===t), cert=DB.certs[t];
   $('#dbBody').innerHTML = `
   ${cert?.status==='認定'?coachSay('デビュー認定','<b>'+esc(t)+'さんは '+esc(md(cert.at.slice(0,10)))+' にFSデビュー認定されました。</b>'):''}
   <div class="panel"><div class="db-ring">${ring(totalPct(t),'総合習熟度')}<div style="flex:1;min-width:220px">${AREAS.map(a=>abar(a.n,areaPct(t,a.k),a.color)).join('')}</div></div></div>
-  <div class="grid3" style="margin-bottom:18px">
+  <div class="grid4" style="margin-bottom:18px">
     <div class="stat"><div class="small muted">商談同行</div><div class="n">${acc}<span class="small"> / ${P.accompanyTarget}</span></div><div class="small muted">第1回目標件数（全${P.accompanyTotal}回）</div></div>
     <div class="stat"><div class="small muted">LEVEL${P.requiredLevel}到達</div><div class="n ${reached(t)>=reqCount()?'ok':''}">${reached(t)}<span class="small"> / ${reqCount()}</span></div><div class="small muted">必須項目（指導者評価）</div></div>
+    <div class="stat"><div class="small muted">確認問題</div><div class="n">${dbItems().filter(i=>quizOn(i)&&quizPassed(t,i.id)).length}<span class="small"> / ${dbItems().filter(quizOn).length}項目合格</span></div><div class="small muted">ReFort教材から出題</div></div>
     <div class="stat"><div class="small muted">AIロープレ</div><div class="n">${rp.filter(r=>r.passed).length}<span class="small"> / ${rp.length}回合格</span></div><div class="small muted">SALES COACH AIの記録と連動</div></div>
   </div>
   ${al.length?`<div class="panel" style="border-left:5px solid var(--red)"><h2>止まっている育成</h2>${al.map(a=>`<div class="fix ${a.lv==='red'?'r':'q'}" style="margin-bottom:6px"><span class="tag ${a.lv}">${a.lv==='red'?'要対応':'注意'}</span> ${esc(a.msg)} <span class="small muted">→ ${esc(a.who)}</span></div>`).join('')}</div>`:''}
@@ -3308,7 +3325,10 @@ VIEWS.debutSet = () => {
     <label>ロープレ連続不合格アラート（回）<input type="number" id="sRF" min="1" value="${P.rpFailAlert}"></label>
   </div>${can?`<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" id="sSave">基本設定を保存</button></div>`:''}</div>
   <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">育成項目（${P.items.length}項目）</h2>${can?'<button class="btn sm" id="iAdd">項目を追加</button>':''}</div>
-    ${AREAS.map(a=>`<h3 style="margin-top:14px">${a.n}</h3>${dbItems(a.k).map(i=>`<div class="db-item"><div class="nm">${esc(i.name)}${i.src?`<span class="small muted">　${esc(i.src)}</span>`:''}</div><label class="small"><input type="checkbox" data-req="${i.id}" ${i.required?'checked':''} ${can?'':'disabled'}> 必須</label>${can?`<button class="btn sm" data-iedit="${i.id}">編集</button><button class="btn sm" data-idel="${i.id}">削除</button>`:''}</div>`).join('')}`).join('')}</div>
+    ${AREAS.map(a=>`<h3 style="margin-top:14px">${a.n}</h3>${dbItems(a.k).map(i=>`<div class="db-item"><div class="nm">${esc(i.name)}${i.src?`<span class="small muted">　${esc(i.src)}</span>`:''}</div><label class="small"><input type="checkbox" data-req="${i.id}" ${i.required?'checked':''} ${can?'':'disabled'}> 必須</label><label class="small"><input type="checkbox" data-iq="${i.id}" ${quizOn(i)?'checked':''} ${can?'':'disabled'}> 確認問題</label><label class="small"><input type="checkbox" data-irp="${i.id}" ${rpOn(i)?'checked':''} ${can?'':'disabled'}> ロープレ</label>${can?`<button class="btn sm" data-ilink="${i.id}">教材リンク（${linksOf(i).length}）</button><button class="btn sm" data-iedit="${i.id}">編集</button><button class="btn sm" data-idel="${i.id}">削除</button>`:''}</div>`).join('')}`).join('')}</div>
+  <div class="panel"><h2>確認問題の教材（AIはこの文章だけから出題します）</h2><p class="small muted">初期値はReFort実践勉強会（12/21改訂版）・リパワリング資料（現地工事）・公式実績数値・第19期経営計画書の営業方針の要約です。資料が新しくなったら書き換えてください。</p>
+    <textarea id="kzText" rows="10" ${can?'':'disabled'} style="font-size:13px">${esc(kyozai())}</textarea>
+    ${can?`<div class="row" style="justify-content:flex-end;margin-top:10px">${DB.kyozai?'<button class="btn" id="kzReset">初期の教材に戻す</button>':''}<button class="btn primary" id="kzSave">教材を保存</button></div>`:''}</div>
   <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">日別の育成課題（${P.tasks.length}件）</h2></div>
     ${can?`<div class="grid3" style="gap:10px;margin-top:10px"><label>実施日<input type="date" id="kDate"></label><label>期限<input type="date" id="kDue"></label><label>区分<select id="kArea">${AREAS.map(a=>`<option value="${a.k}">${a.n}</option>`).join('')}</select></label>
       <label style="grid-column:span 2">課題<input type="text" id="kTitle" placeholder="例：断り文句BANK上位5つの予防トークをロープレ"></label><label>担当<select id="kOwner">${opts(ME.name)}</select></label>
@@ -3340,6 +3360,7 @@ VIEWS.debutSet = () => {
       items:clone(P.items), tasks:P.tasks.map(x=>({ ...x, trainee:'', off: st&&x.date?Math.round((dOf(x.date)-dOf(st))/DAY):0, dueOff: st&&x.due?Math.round((dOf(x.due)-dOf(st))/DAY):0 })) };
     if (await dbSave(c=>{ c.templates=[...(c.templates||[]), tp]; }, `テンプレート保存：${name}`, 'テンプレートに保存しました')) go('debutSet'); };
   $('#main').onclick = async e => {
+    if (e.target.closest('[data-ilink]')){ await onLink(e); return; }
     const del=e.target.closest('[data-idel]'), ed=e.target.closest('[data-iedit]'), kd=e.target.closest('[data-kdel]'), tu=e.target.closest('[data-tuse]');
     if (del){ if(!confirm('この育成項目を削除します（入力済みの評価は残りますが表示されなくなります）。よろしいですか？')) return; if (await dbSave(c=>{ c.program.items=c.program.items.filter(i=>i.id!==del.dataset.idel); }, '育成項目を削除', '削除しました')) go('debutSet'); }
     if (ed){ const it=P.items.find(i=>i.id===ed.dataset.iedit); const n=prompt('育成項目', it.name); if(!n) return; if (await dbSave(c=>{ const x=c.program.items.find(i=>i.id===it.id); if(x) x.name=n.trim(); }, `育成項目を編集：${n}`, '保存しました')) go('debutSet'); }
@@ -3350,8 +3371,123 @@ VIEWS.debutSet = () => {
       const add=n=>{ const d=dOf(st); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); };
       if (await dbSave(c=>{ c.program={ ...c.program, ...clone(tp.base), id:'p'+Date.now(), trainees:tr.split(/[、,，\s]+/).filter(Boolean), start:st, testDate:td, items:clone(tp.items), tasks:tp.tasks.map(x=>({ ...x, id:'k'+Math.random().toString(36).slice(2,9), date:add(x.off||0), due:add(x.dueOff||x.off||0) })), approvedBy:'', approvedAt:'' }; }, `テンプレート「${tp.name}」で新コース開始`, '新しいコースを展開しました')) go('debutSet'); }
   };
-  $('#main').onchange = async e => { const r=e.target.closest('[data-req]'); if(!r) return; await dbSave(c=>{ const x=c.program.items.find(i=>i.id===r.dataset.req); if(x) x.required=r.checked; }, '必須設定を変更', '保存しました'); };
+  $('#kzSave').onclick = async () => { const v=$('#kzText').value.trim(); if(!v) return toast('教材が空です'); await dbSave(c=>{ c.kyozai=v; }, '確認問題の教材を更新', '教材を保存しました'); go('debutSet'); };
+  const kr=$('#kzReset'); if (kr) kr.onclick = async () => { if(!confirm('初期の教材に戻します。書き換えた内容は消えます。よろしいですか？')) return; await dbSave(c=>{ delete c.kyozai; }, '確認問題の教材を初期値に戻す', '初期の教材に戻しました'); go('debutSet'); };
+  const onIQ = async e => { const q=e.target.closest('[data-iq],[data-irp]'); if(!q) return false; const id=q.dataset.iq||q.dataset.irp, key=q.dataset.iq?'quiz':'rp';
+    await dbSave(c=>{ const x=c.program.items.find(i=>i.id===id); if(x) x[key]=q.checked; }, `${key==='quiz'?'確認問題':'ロープレ'}の対象を変更`, '保存しました'); return true; };
+  const onLink = async e => { const b=e.target.closest('[data-ilink]'); if(!b) return false; const it=P.items.find(i=>i.id===b.dataset.ilink); const cur=linksOf(it);
+    const act=prompt(`「${it.name}」の教材リンク\n${cur.map((l,k)=>`${k+1}. ${l.t}`).join('\n')||'（なし）'}\n\n追加：「タイトル｜URL」を入力\n削除：番号を入力`, ''); if(!act) return;
+    let next=[...cur];
+    if (/^\d+$/.test(act.trim())) next.splice(+act.trim()-1,1);
+    else { const [t,u]=act.split(/[｜|]/).map(x=>(x||'').trim()); if(!/^https?:\/\//.test(u||'')) return toast('「タイトル｜https://〜」の形で入れてください'); next.push({ t, u }); }
+    if (await dbSave(c=>{ c.links ||= {}; c.links[it.id]=next; }, `教材リンクを変更：${it.name}`, '保存しました')) go('debutSet'); return true; };
+  $('#main').onchange = async e => { if (await onIQ(e)) return; const r=e.target.closest('[data-req]'); if(!r) return; await dbSave(c=>{ const x=c.program.items.find(i=>i.id===r.dataset.req); if(x) x.required=r.checked; }, '必須設定を変更', '保存しました'); };
 };
+
+/* ===== FS DEBUT：勉強する（教材リンク・AI確認問題・AIロープレ連動） ===== */
+const KZ_URL = {
+  study:'https://docs.google.com/presentation/d/1SLgVWe27JFCe99V7XD3ZKvVq1cxDJMuVRQweF6p6Cqs/edit',
+  koji:'https://docs.google.com/presentation/d/1oKLsftEP_Hribg3VBvfbvBbfyQpvjAVWHLkyn-gtQlA/edit',
+  plan:'https://docs.google.com/document/d/1ZGkJrfdRgC5E4SbL6MCULd2ItO3IgalbH3BdPIgDfLg/edit'
+};
+const L_STUDY = { t:'ReFort実践勉強会（2026/12/21改訂版）', u:KZ_URL.study };
+const L_KOJI  = { t:'リパワリング資料（現地工事）', u:KZ_URL.koji };
+const L_PLAN  = { t:'第19期 経営計画書（原本）', u:KZ_URL.plan };
+const LINKS_DEF = { i01:[L_PLAN], i02:[L_PLAN], i03:[L_STUDY,L_KOJI], i04:[L_STUDY,L_PLAN], i05:[], i06:[L_STUDY], i07:[L_STUDY,L_PLAN], i08:[L_PLAN,L_STUDY],
+  i09:[L_STUDY], i10:[L_STUDY,L_KOJI], i12:[L_STUDY], i14:[L_PLAN], i16:[L_PLAN], i19:[L_STUDY], i20:[L_STUDY] };
+const QUIZ_DEF = ['i01','i03','i04','i06','i07','i08','i09','i10','i12'];
+const ROLEPLAY_DEF = ['i09','i10','i11','i12','i13','i14','i15','i16'];
+const KYOZAI_DEF = `【出典A】ReFort実践勉強会（千葉興業銀行様向け・2026/12/21改訂版）
+■ReFortとは：既存の高圧太陽光発電所の資産価値を高めるリパワリングサービス。単なる機器交換ではなく、発電所ごとの状況に合わせて最適な対策を組み合わせ、発電量の向上と長期安定稼働を目指す。
+■WHY（なぜ必要か）：発電量の低下と設計上の損失が売電収入を減らしている。既存設備の実績を出発点に、改修で回復・改善できる損失を切り分ける。
+・現状の発電量の確認：売電明細・月別発電データ、日射量・出力制御・停止時間、同規模・同条件の発電所との比較
+・改善余地の技術診断：劣化・故障による損失の回復、高効率両面パネルと反射光の活用、PCS・配線・配置の全体設計の見直し
+・投資判断：増える実売電量に単価を掛け、追加費用を引いて収益性を評価する
+■WHY NOW（なぜ今か）：FIT残存期間中に稼働するほど増収が大きい。仮想案件（実売電量48%改善・改修後FIT残存8年・年間税抜増収約1,964万円）では、稼働が1年遅れるとFIT期間中の税抜増収が約1,964万円減る（8年で1億5,709万円 → 7年で1億3,745万円）。
+■WHY EARTHCOM：現場診断から設計・施工・手続まで対応する。ReFort全体実績は500MW以上（当社公式サイト公表値）。技術面ではパネル・PCS・配線の改修範囲を選定し、強度計算や必要な手続にも対応。検証面では過去の発電・売電データから無料診断を行い、工事後は実績と比較して効果を確認する。各改善効果は重複するため単純に合算できない。
+■投資金額のモデル（研修用の仮定）：1MW発電所の改修費8,000万円（税込、税抜約7,273万円）。内訳例はパネル等設備3,520万円、PCS・電気設備1,600万円、工事・撤去・運搬2,240万円、調査・設計・諸費用640万円。資金調達例は自己資金2,400万円、借入金5,600万円（借入比率70%、7年返済・年利2%）。銀行が確認すること：見積内訳、工事費の変動、資金使途、既存債務との関係。
+■投資効果のモデル：1MW、FIT36円（税込39.6円）/kWh、改修前の税込売電収入4,500万円、発電量48%増の仮定。年間実売電量は約113.6万kWh → 約168.2万kWh（+約54.5万kWh）。年間売電収入は税込+2,160万円、税抜+約1,964万円。年間実売電量＝税込売電収入÷税込FIT単価。
+■費用の確認：維持費は一律に差し引かず、改修前後の差額で評価する（O&M・保安・監視、保険・故障修繕、設備更新・工事停止、卒FIT・PPA関連費用）。増分CF＝税抜増収－費用の純増額。税抜増収は利益やキャッシュフローそのものではない。
+■投資回収：回収年数＝税抜投資額÷税抜増収（費用増減は未反映）。改善率43%なら4.1年、48%なら3.7年、53%なら3.4年。返済額は年865万円で、48%改善時の税抜増収は返済額の2.27倍。返済額に相当する改善率は約21.2%。「税抜増収÷返済額」はDSCRではない。
+■長期収益：FIT8年間の税抜増収は約1,964万円×8年＝1億5,709万円。初期投資（税抜約7,273万円）を差し引くと、FIT終了時の累計は+約8,436万円。卒FIT後は売電単価10円/kWh（税抜）を仮定すると年約545万円の増収。高単価のFIT期間中に改修投資を回収し、卒FIT後はPPAなどの売電先を早めに準備する。PPAの成立や売電価格は保証しない。
+■銀行が確認すべき5つのリスク：①発電量の下振れ（売電実績・現地診断・保守履歴で検証）②FIT・法令（パネル増設・更新の内容によってはFIT単価が変わる場合があるため、既存FITが維持されると一律に判断せず、事前に認定・変更手続を確認）③工事費・工期（工事範囲・見積・工程・予備費）④災害・故障（保険条件・監視・保守・保証契約）⑤返済・卒FIT（全体CF・DSCR・卒FIT後の契約）。
+■候補先の目安：FIT30円/kWh以上、0.5MW以上、稼働5年以上。初回訪問の5つの質問は①売電条件（FIT単価・売電開始日・残存期間）②現状収益（直近12か月の売電収入）③設備更新（PCSの故障・交換予定、発電量の低下）④投資基準（何年で回収できれば検討できるか）⑤資金状況（既存借入の残高・返済期間、追加投資の意向）。紹介時の資料は売電明細12か月分、FIT認定情報、設備概要、同意を得た連絡先。
+■アライアンスの流れ：銀行が顧客課題を確認し紹介同意を取る → アースコムが無料診断（データ分析・改修効果の試算）→ 現調・本提案（投資額・工期・収益とリスクの提示）→ 銀行と顧客で資金相談。紹介は融資承認や契約を約束するものではない。
+
+【出典B】リパワリング資料（現地工事）
+■現地工事の流れ：①既存の架台から、パネルと加工が必要な架台を取り外す ②架台に補強を施し、パネルの押さえ金具の位置を変更する ③パネルを再設置する ④既存の集電盤を加工し、幹線配線を接続する ⑤反射シートを施工し、パネルの性能を最大限に活かす（反射シートは銀または白）。
+
+【出典C】公式実績数値・第19期経営計画書
+■公式実績：リパワリング累計実績500MW、平均改善率140%超、全国対応。盗難ケーブル対策「サンキーパー」は特許取得済み、累計1,500件、設置後の盗難0件。
+■再エネ事業 営業に関する方針（第19期）：営業はお客様が発電所の運営や投資で何に困っているかを聞くことから始める。成果は粗利益額と受注率を重視し、取引全体の利益（LTV）を確認する。すべての商談をCRMに登録する。ReFort・セカンダリー・蓄電池・FIP移行・保守管理（O&M）を組み合わせて提案し、発電量や収益の変化、費用、工事後の運用まで伝える。ReFortの工事後はすべてのお客様に保守管理契約を提案する。`;
+const quizOn = i => i.quiz ?? QUIZ_DEF.includes(i.id);
+const rpOn = i => i.rp ?? (i.area==='skill' && ROLEPLAY_DEF.includes(i.id));
+const linksOf = i => (DB.links||{})[i.id] ?? (LINKS_DEF[i.id]||[]);
+const kyozai = () => DB.kyozai || KYOZAI_DEF;
+const quizOf = (t,id) => (DB.quiz||[]).filter(q=>q.trainee===t && q.item===id).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+const quizPassed = (t,id) => quizOf(t,id).some(q=>q.score*100/q.total >= dbP().passScore);
+
+function dbStudy(t){
+  const P=dbP(), me=t===ME.name;
+  $('#dbBody').innerHTML = `${coachSay('勉強のしかた','<b>①教材を読む → ②確認問題（5問）に答える → ③技術編はAIロープレで練習</b>。確認問題は'+P.passScore+'%以上で合格です。合格したら、指導者に「一人でできるか」を見てもらいましょう。')}
+  <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">教材</h2><span class="small muted">確認問題の合格 ${dbItems().filter(i=>quizOn(i)&&quizPassed(t,i.id)).length} / ${dbItems().filter(quizOn).length}項目</span></div>
+    <div class="row" style="margin-top:10px">${[L_STUDY,L_KOJI,L_PLAN].map(l=>`<a class="btn sm" href="${esc(l.u)}" target="_blank" rel="noopener">${ICON.book}${esc(l.t)}</a>`).join('')}<button class="btn sm" id="kzShow">確認問題の元になる教材を読む</button></div>
+    <div id="kzBox" style="display:none;white-space:pre-wrap;font-size:13.5px;margin-top:12px;max-height:420px;overflow:auto;background:#F6F9FC;border-radius:10px;padding:14px">${esc(kyozai())}</div></div>
+  ${AREAS.map(a=>`<div class="panel"><h2>${a.n}</h2>${dbItems(a.k).map(i=>{ const L=linksOf(i), q=quizOf(t,i.id)[0], ok=quizPassed(t,i.id);
+    return `<div class="db-study"><div style="flex:1;min-width:220px"><b>${esc(i.name)}</b> ${lvTag(lvEff(t,i.id))}
+      <div class="small" style="margin-top:4px">${L.length?L.map(l=>`<a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t)}</a>`).join('　'):'<span class="muted">教材リンクなし（育成リーダーに相談）</span>'}</div>
+      ${q?`<div class="small muted">確認問題：前回 ${q.score}/${q.total}問 ${ok?'<span class="tag green">合格</span>':'<span class="tag amber">再挑戦</span>'}（${quizOf(t,i.id).length}回挑戦）</div>`:''}</div>
+      <div class="row">${quizOn(i)?`<button class="btn sm ${ok?'':'primary'}" data-quiz="${i.id}">確認問題</button>`:''}${rpOn(i)?`<button class="btn sm" data-rp="${i.id}">${ICON.play}AIロープレ</button>`:''}</div></div>`; }).join('')}</div>`).join('')}`;
+  $('#dbBody').onclick = e => {
+    if (e.target.closest('#kzShow')){ const b=$('#kzBox'); b.style.display=b.style.display==='none'?'block':'none'; return; }
+    const qz=e.target.closest('[data-quiz]'); if (qz){ if (!me && !isLead()) return toast('確認問題は本人が受けます'); openQuiz(t, qz.dataset.quiz); return; }
+    const rp=e.target.closest('[data-rp]'); if (rp){ RP=null; VIEWS.roleplay.type='FS'; go('roleplay'); toast('断り文句を選んで練習を始めてください'); }
+  };
+}
+
+async function openQuiz(t, itemId){
+  const it=dbP().items.find(i=>i.id===itemId); if(!it) return;
+  const el=document.createElement('div'); el.className='stamp-modal';
+  el.innerHTML=`<div class="stamp-box" role="dialog" aria-modal="true" aria-label="確認問題" style="max-width:640px;width:calc(100vw - 32px);text-align:left;max-height:90vh;overflow:auto">
+    <button class="m-x" id="qzX" aria-label="閉じる">×</button><div class="small muted">確認問題（5問）</div><h2 style="margin:4px 0 12px">${esc(it.name)}</h2>
+    <div id="qzBody">${coachSay('問題を作っています','教材から5問を作っています。10〜20秒ほどお待ちください。')}</div></div>`;
+  document.body.appendChild(el);
+  const close=()=>el.remove(); el.querySelector('#qzX').onclick=close; el.onclick=e=>{ if(e.target===el) close(); };
+  let Q;
+  try{
+    const r = await aiJSON({ system:'あなたは株式会社アースコムの営業研修の出題者です。与えられた教材に書かれている事実だけを使い、4択問題を作ります。教材にないことは問題にも選択肢の正解にもしません。',
+      prompt:`次の教材から、育成項目「${it.name}」の理解を確かめる4択問題を5問作ってください。
+・暗記だけでなく「お客様にどう説明するか」「どの数字をどう計算するか」を問う問題を2問以上入れる
+・試算の数値は「仮定の試算」であることが分かる聞き方にする
+・正解は1つだけ。誤りの選択肢も、もっともらしくする
+・explanation に正解の理由を、source に出典（出典A／B／C）を書く
+JSONで返す：{"questions":[{"q":"問題文","choices":["選択肢1","選択肢2","選択肢3","選択肢4"],"answer":正解の番号(0〜3),"explanation":"解説","source":"出典A"}]}
+
+【教材】
+${kyozai()}`, max_tokens:3000 });
+    Q=(r.questions||[]).filter(x=>x && x.q && Array.isArray(x.choices) && x.choices.length>=2 && Number.isInteger(+x.answer)).slice(0,5);
+    if (!Q.length) throw new Error('問題を作れませんでした');
+  }catch(err){ el.querySelector('#qzBody').innerHTML=coachSay('作成できませんでした', esc(err.message||String(err))+'<br>もう一度お試しください。'); return; }
+  el.querySelector('#qzBody').innerHTML = Q.map((x,n)=>`<div class="qz-q" data-n="${n}"><b>Q${n+1}. ${esc(x.q)}</b>${x.choices.map((c,k)=>`<label class="qz-c"><input type="radio" name="qz${n}" value="${k}"> ${esc(c)}</label>`).join('')}<div class="qz-exp" style="display:none"></div></div>`).join('')
+    + `<div class="row m-foot" style="justify-content:flex-end;margin-top:14px"><button class="btn primary" id="qzGo">答え合わせ</button></div>`;
+  el.querySelector('#qzGo').onclick = async () => {
+    const ans=Q.map((x,n)=>{ const v=el.querySelector(`input[name="qz${n}"]:checked`); return v?+v.value:null; });
+    if (ans.some(a=>a===null)) return toast('すべての問題に答えてください');
+    let score=0; const wrong=[];
+    Q.forEach((x,n)=>{ const ok=ans[n]===+x.answer; if(ok) score++; else wrong.push(x.q);
+      const box=el.querySelector(`.qz-q[data-n="${n}"]`); box.classList.add(ok?'ok':'ng');
+      box.querySelectorAll('.qz-c').forEach((lb,k)=>{ if(k===+x.answer) lb.classList.add('ans'); lb.querySelector('input').disabled=true; });
+      const ex=box.querySelector('.qz-exp'); ex.style.display='block'; ex.innerHTML=`<span class="tag ${ok?'green':'red'}">${ok?'正解':'不正解'}</span> ${esc(x.explanation||'')} <span class="small muted">${esc(x.source||'')}</span>`; });
+    const pass = score*100/Q.length >= dbP().passScore;
+    const rec={ id:'q'+Date.now(), trainee:t, item:it.id, score, total:Q.length, wrong, at:new Date().toISOString(), by:ME.name };
+    await dbSave(c=>{ c.quiz=[...(c.quiz||[]), rec].slice(-2000); }, `${t}｜確認問題「${it.name}」${score}/${Q.length}`);
+    const self=+lvOf(t,it.id).self||0;
+    el.querySelector('.m-foot').innerHTML = `<div style="flex:1">${pass?`<b style="color:var(--green)">${score}/${Q.length}問 合格！</b><div class="small">理解できています。次は指導者に「一人でできるか」を確認してもらいましょう。</div>`:`<b style="color:var(--red)">${score}/${Q.length}問</b><div class="small">解説を読んで教材を見直し、もう一度挑戦しましょう。</div>`}</div>
+      ${pass && self<2 && t===ME.name?'<button class="btn" id="qzSelf">本人評価をLEVEL2（理解）にする</button>':''}<button class="btn primary" id="qzEnd">閉じる</button>`;
+    el.querySelector('#qzEnd').onclick=()=>{ close(); if (CURRENT.view==='debut') dbStudy(t); };
+    const sb2=el.querySelector('#qzSelf'); if (sb2) sb2.onclick=async()=>{ await dbSave(c=>{ c.levels[t] ||= {}; const v=c.levels[t][it.id] ||= {}; v.self=2; v.selfAt=new Date().toISOString(); }, `${t}｜確認問題合格で本人評価LV2`, '本人評価をLEVEL2にしました'); sb2.remove(); };
+  };
+}
 
 /* ============ 起動 ============ */
 (async function boot(){
