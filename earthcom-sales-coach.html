@@ -1311,7 +1311,7 @@ VIEWS.roleplay = () => {
     const cats = topCats(DATA.o);
     const tp = VIEWS.roleplay.type ||= ((()=>{ try{ return localStorage.getItem('scai_last_type'); }catch(e){} })()||'FS');
     const rb = rbOf(tp,'ロープレ');
-    $('#main').innerHTML = `<h1>AIロープレ</h1><p class="lead">AIがお客様役になります。合格（80点）するまで何度でもやり直せます。</p>
+    $('#main').innerHTML = `<h1>AIロープレ</h1><div class="row" style="justify-content:space-between;align-items:flex-start"><p class="lead" style="margin:0">AIがお客様役になります。合格（80点）するまで何度でもやり直せます。</p><button class="btn sm" onclick="openVoicePanel()">🎚 声の調整</button></div>
     <div class="src-tabs" style="justify-content:flex-start;margin-top:0">${SALES_TYPES.map(t=>`<button data-tp="${t}" class="${t===tp?'on':''}">${TYPE_JA[t]}</button>`).join('')}</div>
     ${tp==='IS'
       ? coachSay('練習のしかた', '私が電話を受けたお客様になります。<b>名乗りと用件 → 担当者接続 → 課題の深掘り → BANTC → FS商談の日程打診</b>の順で進めてください。最後に私が採点します。', {style:'margin-bottom:18px'})
@@ -1326,7 +1326,7 @@ VIEWS.roleplay = () => {
     return;
   }
   const speech = ('webkitSpeechRecognition' in window)||('SpeechRecognition' in window);
-  $('#main').innerHTML = `<div class="row" style="justify-content:space-between"><h1>AIロープレ</h1><div class="row"><button class="btn sm" id="voiceTg" aria-pressed="${TTS.on}">${TTS.on?'🔊 声あり':'🔇 声なし'}</button><button class="btn sm" onclick="ttsStop();RP=null;go('roleplay')">断り文句を選び直す</button></div></div>
+  $('#main').innerHTML = `<div class="row" style="justify-content:space-between"><h1>AIロープレ</h1><div class="row"><button class="btn sm" id="voiceTg" aria-pressed="${TTS.on}">${TTS.on?'🔊 声あり':'🔇 声なし'}</button><button class="btn sm" id="voiceSet">🎚 声の調整</button><button class="btn sm" onclick="ttsStop();RP=null;go('roleplay')">断り文句を選び直す</button></div></div>
   <p class="lead"><span class="tag">${esc(RP.sales_type||'FS')}</span> テーマ：<span class="tag red">${esc(RP.category)}</span>　${RP.challenge?`<span class="tag amber">学習コース ${esc(RP.challenge.level)}・${RP.challenge.pass}点で合格</span>`:RP.sessionId?'実商談の再現':'BANKから出題'}　<span id="voiceInfo"></span>　お客様は簡単には納得しません。</p>
   <div class="chat" id="chat"></div>
   <div class="row" style="margin-top:10px;align-items:stretch">
@@ -1340,6 +1340,7 @@ VIEWS.roleplay = () => {
   <div id="rpResult"></div>`;
   drawChat();
   $('#voiceTg').onclick=()=>{ TTS.on=!TTS.on; try{ localStorage.setItem('scai_tts',TTS.on?'on':'off'); }catch(e){} if(!TTS.on) ttsStop(); const b=$('#voiceTg'); b.textContent=TTS.on?'🔊 声あり':'🔇 声なし'; b.setAttribute('aria-pressed',TTS.on); updateVoiceBadge(); };
+  $('#voiceSet').onclick=openVoicePanel;
   $('#chat').onclick=e=>{ const b=e.target.closest('[data-say]'); if(!b) return; const m=RP.log[+b.dataset.say]; if(m) speakLine(m.content, m.emo, b.closest('.msg')); };
   if (RP.polish){
     $('#chat').innerHTML='<div class="msg c typing" id="typing"><span class="who">お客様（AI）</span><span class="tdots"><i></i><i></i><i></i></span></div>';
@@ -1470,17 +1471,18 @@ const TTS = { on: (()=>{ try{ return localStorage.getItem('scai_tts')!=='off'; }
 const TTS_URL = () => String(CFG.ai||'').replace(/\/ai(\?.*)?$/, '/tts');
 const rpGender = () => /受付|担当者が不在|事務/.test(RP?.category||'') ? 'female' : 'male';
 function ttsStop(){ TTS.speaking=false; try{ TTS.audio?.pause(); }catch(e){} TTS.audio=null; try{ speechSynthesis.cancel(); }catch(e){} document.querySelectorAll('.msg.speaking').forEach(x=>x.classList.remove('speaking')); }
-async function speakLine(text, emo, el){
+async function speakLine(text, emo, el, gOverride){
   if (!text) return; ttsStop(); el?.classList.add('speaking');
   TTS.speaking = true; micPause(); micLabel();
   const done = () => { el?.classList.remove('speaking'); TTS.speaking = false; micResume(); };
-  const gender = rpGender(), key = gender+'|'+emo+'|'+text;
+  const gender = gOverride || rpGender(), vid = gender==='female' ? VOICE.femaleId : VOICE.maleId;
+  const key = [gender,emo,text,VOICE.speed,VOICE.intensity,vid,VOICE.model].join('|');
   if (!TTS.noCloud){
     try{
       let url = TTS.cache.get(key);
       if (!url){
         let token = CFG.key; try{ const { data } = await sb.auth.getSession(); if (data?.session?.access_token) token = data.session.access_token; }catch(e){}
-        const res = await fetch(TTS_URL(), { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer '+token, 'apikey':CFG.key }, body: JSON.stringify({ text, emotion:emo||'冷静', gender }) });
+        const res = await fetch(TTS_URL(), { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer '+token, 'apikey':CFG.key }, body: JSON.stringify({ text, emotion:emo||'冷静', gender, speed:VOICE.speed, intensity:VOICE.intensity, voice_id:vid||undefined, model:VOICE.model||undefined }) });
         if (res.status===501 || res.status===404){ TTS.noCloud=true; throw new Error('no cloud tts'); }
         if (!res.ok) throw new Error('tts '+res.status);
         TTS.provider = res.headers.get('x-tts-provider')||'';
@@ -1502,11 +1504,57 @@ function browserSpeak(text, emo, gender, done){
   const u = new SpeechSynthesisUtterance(text); u.lang='ja-JP';
   const v = pickBrowserVoice(gender); if (v) u.voice = v;
   const tune = { '苛立ち':[1.15,0.9], '急ぎ':[1.2,1.0], '困惑':[0.92,1.0], '疑い':[0.95,0.92], '関心':[1.05,1.08], '納得':[0.95,1.02], '冷静':[1.0,0.95] }[emo] || [1.0,0.95];
-  u.rate = tune[0]; u.pitch = gender==='male' ? Math.min(tune[1], 0.9) : tune[1];
+  const k = (VOICE.intensity??50)/50; u.rate = (1 + (tune[0]-1)*k) * (VOICE.speed||1); u.pitch = gender==='male' ? Math.min(1 + (tune[1]-1)*k, 0.9) : 1 + (tune[1]-1)*k;
   u.onend = done; u.onerror = done; speechSynthesis.speak(u);
 }
-function updateVoiceBadge(){ const b=$('#voiceInfo'); if(!b) return; b.textContent = !TTS.on ? '' : TTS.noCloud ? '（ブラウザの声）' : TTS.provider ? `（${({elevenlabs:'ElevenLabs',openai:'OpenAI',google:'Google'})[TTS.provider]||TTS.provider}の声）` : ''; }
+function updateVoiceBadge(){ const b=$('#voiceInfo'); if(!b) return; b.innerHTML = !TTS.on ? '' : TTS.noCloud ? '<span class="tag amber" title="人間らしい声にはElevenLabsの登録が必要です（🎚声の調整を参照）">機械音声（ElevenLabs未登録）</span>' : TTS.provider ? `（${({elevenlabs:'ElevenLabs',openai:'OpenAI',google:'Google'})[TTS.provider]||TTS.provider}の声）` : ''; }
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {};
+
+/* 声の調整（全員共通）：sales_coach_settings の voice_settings に保存 */
+const VOICE_KEY = 'voice_settings';
+let VOICE = { speed:1.0, intensity:60, maleId:'', femaleId:'', model:'' };
+async function loadVoice(){
+  try{
+    let v=null;
+    if (!LOCAL){ const { data } = await sb.from('sales_coach_settings').select('value').eq('key',VOICE_KEY).maybeSingle(); v=data?.value; }
+    else v=JSON.parse(localStorage.getItem('scai_'+VOICE_KEY)||'null');
+    if (v) VOICE = { ...VOICE, ...v };
+  }catch(e){ console.warn('声の設定を読めませんでした', e); }
+}
+async function saveVoice(v){
+  if (!LOCAL){ const { error } = await sb.from('sales_coach_settings').upsert({ key:VOICE_KEY, value:v, updated_by:ME.email||ME.name, updated_at:new Date().toISOString() }); if (error) throw error; }
+  else localStorage.setItem('scai_'+VOICE_KEY, JSON.stringify(v));
+  VOICE = v; TTS.cache.clear();
+}
+const SAMPLE = { '冷静':'お話は分かりました。ただ、今の発電所で特に困っていることはないんですよね。', '疑い':'パネルを替えるだけで、本当にそんなに発電量が上がるものなんですか？', '苛立ち':'すみません、この後すぐ会議なんですよ。要点だけ言ってもらえますか。', '納得':'なるほど、実際の売電データで見てもらえるなら、一度お願いしてみようかな。' };
+function voiceStatus(){ return TTS.noCloud
+    ? `<div class="fix r" style="margin:0 0 12px"><b>いまはブラウザ標準の声です（機械的な声）</b>人間らしい声にするには、ElevenLabsのAPIキーと声（Voice ID）をSupabaseの「Edge Functions → Secrets」に登録してください（ELEVENLABS_API_KEY／ELEVENLABS_VOICE_MALE／ELEVENLABS_VOICE_FEMALE）。登録するまで、下の「感情の強さ」はほとんど効きません。</div>`
+    : TTS.provider ? `<div class="fix q" style="margin:0 0 12px"><b>いまの声</b>${({elevenlabs:'ElevenLabs',openai:'OpenAI',google:'Google'})[TTS.provider]||TTS.provider}</div>` : '<p class="small muted">試し聞きすると、いま使っている声の種類が表示されます。</p>'; }
+function openVoicePanel(){
+  const can = isLead();
+  const el=document.createElement('div'); el.className='stamp-modal';
+  el.innerHTML=`<div class="stamp-box" role="dialog" aria-modal="true" aria-label="声の調整" style="max-width:600px;width:calc(100vw - 32px);text-align:left;max-height:90vh;overflow:auto">
+    <button class="m-x" id="vX" aria-label="閉じる">×</button><h2 style="margin:0 0 12px">声の調整（お客様役のAI）</h2><div id="vStat">${voiceStatus()}</div>
+    <label style="display:block;margin-bottom:12px">感情の強さ <b id="vIv">${VOICE.intensity}</b><input type="range" id="vI" min="0" max="100" step="5" value="${VOICE.intensity}" style="width:100%"><span class="small muted">左：淡々と　／　右：感情を大きく（苛立ち・疑いがはっきり出る）</span></label>
+    <label style="display:block;margin-bottom:12px">話す速さ <b id="vSv">${(+VOICE.speed).toFixed(2)}</b>倍<input type="range" id="vS" min="0.7" max="1.2" step="0.05" value="${VOICE.speed}" style="width:100%"><span class="small muted">0.7（ゆっくり）〜1.2（早口）</span></label>
+    <details style="margin-bottom:12px"><summary class="small">声の種類（ElevenLabs）</summary>
+      <label style="display:block;margin-top:8px">男性の声（Voice ID）<input type="text" id="vM" value="${esc(VOICE.maleId||'')}" placeholder="空欄ならSupabaseに登録した声"></label>
+      <label style="display:block;margin-top:8px">女性の声（Voice ID）<input type="text" id="vF" value="${esc(VOICE.femaleId||'')}" placeholder="受付・事務の場面で使用"></label>
+      <label style="display:block;margin-top:8px">モデル<select id="vMd"><option value="">標準（eleven_multilingual_v2・安定）</option><option value="eleven_v3" ${VOICE.model==='eleven_v3'?'selected':''}>感情豊か（eleven_v3・試験的）</option></select></label>
+      <p class="small muted" style="margin:6px 0 0">Voice IDは、ElevenLabsの「Voice Library」で選んだ声の詳細画面からコピーできます。</p></details>
+    <div class="small muted" style="margin-bottom:6px">試し聞き（保存前の設定で再生します）</div>
+    <div class="row" style="margin-bottom:14px">${Object.keys(SAMPLE).map(e=>`<button class="btn sm" data-try="${e}" data-g="male">${EMO_ICON[e]||''} 男性・${e}</button>`).join('')}<button class="btn sm" data-try="冷静" data-g="female">女性・受付</button></div>
+    <div class="row" style="justify-content:flex-end">${can?'<button class="btn primary" id="vSave">全員の声として保存</button>':'<span class="small muted">保存はマネージャー以上が行えます</span>'}</div></div>`;
+  document.body.appendChild(el);
+  const cur = () => ({ intensity:+el.querySelector('#vI').value, speed:+el.querySelector('#vS').value, maleId:el.querySelector('#vM').value.trim(), femaleId:el.querySelector('#vF').value.trim(), model:el.querySelector('#vMd').value });
+  const close=()=>{ ttsStop(); el.remove(); };
+  el.querySelector('#vX').onclick=close; el.onclick=e=>{ if(e.target===el) close(); };
+  el.querySelector('#vI').oninput=e=>el.querySelector('#vIv').textContent=e.target.value;
+  el.querySelector('#vS').oninput=e=>el.querySelector('#vSv').textContent=(+e.target.value).toFixed(2);
+  el.querySelectorAll('[data-try]').forEach(b=>b.onclick=async()=>{ const keep=VOICE; VOICE={ ...VOICE, ...cur() }; TTS.cache.clear(); TTS.noCloud=false; await speakLine(b.dataset.g==='female'?'はい、お電話ありがとうございます。太陽光のご担当ですね、少々お待ちいただけますか。':SAMPLE[b.dataset.try], b.dataset.try, b, b.dataset.g); VOICE=keep; el.querySelector('#vStat').innerHTML=voiceStatus(); });
+  const sv=el.querySelector('#vSave'); if (sv) sv.onclick=async()=>{ try{ await saveVoice({ ...VOICE, ...cur() }); toast('声の設定を保存しました（全員に反映）'); close(); }catch(e){ alert('保存できませんでした：'+(e.message||e)); } };
+}
+
 /* BANKや実商談から出題したとき、文字起こしの言いよどみを整えて、自然な最初の一言にする */
 async function polishOpening(){
   if (!RP || !RP.polish) return;
@@ -2871,8 +2919,12 @@ ${text.slice(0,40000)}`;
 /* ============ ⑪ 使い方ガイド・更新情報 ============
    ★アプリを改善したら、ここ（APP_VERSION・CHANGELOG・GUIDE）を必ず更新する。
      画面のガイド・NEW表示・更新のお知らせ・Chatwork文面はすべてここから自動で作られる。 */
-const APP_VERSION = '2.5.1';
+const APP_VERSION = '2.6.0';
 const CHANGELOG = [
+  { v:'2.6.0', date:'2026-12-22', title:'AIロープレの「声の調整」を追加', items:[
+    'AIロープレ画面の「🎚 声の調整」で、感情の強さ・話す速さ・声の種類（ElevenLabsのVoice ID）・モデルを変えられます',
+    '男性（冷静・疑い・苛立ち・納得）と女性（受付）の試し聞きができます。保存はマネージャー以上で、全員の声に反映されます',
+    'ElevenLabsが未登録のあいだは「機械音声（ElevenLabs未登録）」と表示し、登録方法を案内します' ]},
   { v:'2.5.1', date:'2026-12-22', title:'音声入力がAIの声を拾わないようにしました', items:[
     'お客様（AI）が話している間は音声入力を自動で一時停止し、話し終わると自動で再開します（ボタンに「⏸ AIが話し中」と表示）',
     '音声入力の文字が「太 陽 光 の」のように1文字ずつ空く問題を直しました',
@@ -3618,6 +3670,7 @@ ${kyozai()}`, max_tokens:3000 });
   await loadRubrics();
   await loadMembers();
   await loadDebut();
+  await loadVoice();
   go('home');
   markNavNew();
   showWhatsNew();
