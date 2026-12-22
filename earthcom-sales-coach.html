@@ -1108,6 +1108,7 @@ function prevCheckHtml(list, withSrc){
 function rpDetailHtml(g){
   const color = v => v>=70?'var(--green)':v>=50?'var(--amber)':'var(--red)';
   return `${(g.scores||[]).length?`<div class="bars" style="margin:6px 0 14px">${g.scores.map(x=>`<div class="bar" title="${esc(x.comment)}"><span class="lbl">${esc(x.item)}</span><div class="track"><div class="fill" style="width:${+x.score||0}%;background:${color(+x.score||0)}"></div></div><span class="v">${+x.score||0}</span></div>`).join('')}</div>`:''}
+    ${(g.muhai||[]).length?`<h3>無敗営業の観点</h3>${g.found?`<div class="fix q" style="margin-bottom:8px"><b>お客様の本音</b>${esc(g.found)}</div>`:''}${g.muhai.map(m=>`<div class="fix ${m.status==='できた'?'q':'r'}" style="margin-bottom:6px"><b><span class="tag ${m.status==='できた'?'green':m.status==='一部できた'?'amber':'red'}">${esc(m.status||'-')}</span> ${esc(m.point||'')}</b>${esc(m.comment||'')}</div>`).join('')}`:''}
     ${(g.previous_check||[]).length?`<h3>前回の課題は改善できたか</h3>${prevCheckHtml(g.previous_check)}`:''}
     <div class="grid2"><div><h3>良かった点</h3><ul>${(g.good||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div><div><h3>次に直す点（NEXT ACTION）</h3><ul>${(g.improve||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div></div>
     ${g.model_answer?`<div class="fix t"><b>模範回答</b>${esc(g.model_answer)}</div>`:''}`;
@@ -1287,6 +1288,64 @@ const IS_SCENES = [
   { cat:'担当者が不在', opening:'太陽光の担当は、あいにく今日は不在にしておりまして…。', persona:'受付担当。担当者の名前や戻り時間を簡単には教えない。' },
   { cat:'決裁者が別にいる', opening:'うちは発電所のことは社長が全部決めているので、私ではちょっと…。', persona:'事務の担当者。社長につなぐことには消極的。' }
 ];
+/* ===== 無敗営業：接戦シーン（2.7.0） =====
+   出典：高橋浩一『無敗営業』の考え方を、アースコムの商談向けに要約（本文の引用ではありません）
+   ・商談を「楽勝／接戦／惨敗」に分け、接戦に力を入れる
+   ・接戦は「他社と迷う」「保留と迷う」「自前・現状維持と迷う」の3つ。お客様が何と何で迷っているかを先に掴む
+   ・接戦を制する3つの質問：接戦状況を問う／決定の場面を問う（受注・失注の直後）／裏にある背景を問う（枕詞を添えて）
+   ・迷い（認知的不協和）は「当社を選ぶ理由」で解く：当社案のマイナスと他の選択肢のプラスに手を打つ（対立ロジック）
+   ・言われるまま値引きして取った案件は次も値引きを求められやすい。値引きの前に、迷いの正体と選ぶ理由を確かめる */
+const MUHAI_KEYS = [
+  { k:'接戦状況', t:'接戦状況を問う', d:'他に比べている会社・案はあるか、当社は何番目か、何が決め手か、いつ・誰が決めるか（予算・決裁者・ニーズ・時期・競合・体制）を聞く' },
+  { k:'迷いの特定', t:'迷いの正体を掴む', d:'お客様が「他社」「今はやらない（保留）」「自前・現状維持」のどれと迷っているかを特定する' },
+  { k:'背景', t:'裏にある背景を問う', d:'「仮に〜だとしたら」（前提を変える）「個人的なご意見で構いません」（答えやすくする）「〜のために伺いたいのですが」（意図を伝える）を添えて本音を聞く' },
+  { k:'選ぶ理由', t:'当社を選ぶ理由を作る', d:'当社案の弱み（不安・価格）と、他の選択肢の強み（安さ・手軽さ・先送りの気楽さ）の両方に手を打ち、費用対効果と安心感で選ぶ理由を示す' },
+  { k:'値引き', t:'値引きで逃げない', d:'値引きを即答しない。迷いの正体と比較条件をそろえてから、範囲・条件・支払い方法などで応える（粗利率20%を守る）' },
+  { k:'段取り', t:'次の段取りを握る', d:'誰が・何を・いつまでに を合意する。稟議型は急かさず、お客様が社内で説明しやすい材料と「こちらがやれる宿題」を残す' },
+  { k:'決定の場面', t:'決定の場面を聞く', d:'受注・失注の直後に「理由」ではなく「いつ・どの場面で決まったか」を聞き、次の勝ちパターンにする' }
+];
+const MUHAI_SCENES = [
+  { id:'m1', cat:'値引き要請', type:'他社と迷う', opening:'正直、他社さんの見積もりは2割くらい安いんですよ。もう少し何とかなりませんか。',
+    persona:'高圧発電所（約1MW）を持つ事業会社の設備担当部長。価格交渉は慣れている。',
+    hidden:'他社の見積もりはパネル交換だけで、PCS・配線の見直しや発電量の検証、工事後の保守は入っていない。本当は役員会で「なぜ高い方を選ぶのか」を説明できる材料が欲しい。値引きを即答されたら「もっと下がるのでは」と足元を見て、さらに値引きを求める。',
+    keys:['接戦状況','迷いの特定','背景','選ぶ理由','値引き'] },
+  { id:'m2', cat:'相見積もり中', type:'他社と迷う', opening:'今、ほかに2社から提案をもらっていて、比べているところなんです。',
+    persona:'発電所オーナー企業の経営企画の担当者。3社比較の取りまとめ役。',
+    hidden:'アースコムは今のところ2番手。1番手は価格が安い会社。決め手は「工事中に発電を止める期間」と「工事後の発電量の保証」で、最終判断は社長が来月の経営会議で行う。何社・何番目・決め手・誰がいつ決めるかを聞かれたら、順に答える。',
+    keys:['接戦状況','迷いの特定','選ぶ理由','段取り'] },
+  { id:'m3', cat:'来期にしたい', type:'保留と迷う', opening:'内容は悪くないと思うんですが、今期は見送って来期に改めて考えようかと。',
+    persona:'中堅企業の財務担当役員。投資には慎重。',
+    hidden:'先送りの本当の理由は今期の資金繰りへの不安。FIT残存期間が短くなるほど増収の総額が減ることは意識していない。「仮に資金面の心配がなければ」と聞かれたら本音を話す。',
+    keys:['迷いの特定','背景','選ぶ理由','段取り'] },
+  { id:'m4', cat:'自分たちでやる', type:'自前・現状維持と迷う', opening:'壊れたパネルは今のO&M会社に交換してもらえば十分だと思っているんですよ。',
+    persona:'発電所の管理担当者。今のO&M会社とは付き合いが長い。',
+    hidden:'部分的な交換と、PCS・配線・配置まで含めた全体の見直しの違いを知らない。今のO&M会社に不満はないが、発電量が年々落ちていることは気にしている。',
+    keys:['迷いの特定','背景','選ぶ理由'] },
+  { id:'m5', cat:'社内で検討します', type:'保留と迷う', opening:'ご提案ありがとうございました。社内で検討して、またこちらからご連絡します。',
+    persona:'現場の担当課長。自分では決められず、役員会に上げる必要がある。',
+    hidden:'役員会で「費用対効果」と「リスク」をどう説明すればよいか分からず、このままでは提案が止まってしまう（連絡が途絶える）。役員会の日程と、役員が気にする点を聞かれたら答える。急かされると身構える。',
+    keys:['接戦状況','背景','選ぶ理由','段取り'] },
+  { id:'m6', cat:'失注の連絡', type:'決定の場面', opening:'今回は他社さんにお願いすることになりました。色々ありがとうございました。',
+    persona:'比較検討を取りまとめていた担当者。申し訳なさそうにしている。',
+    hidden:'実は2回目の現地調査の報告の場で、他社の方が工事後の運用まで具体的に説明していて、そこで社内の空気が決まった。理由を聞かれると「総合的に判断して」としか言わないが、「どの場面で決まったか」を聞かれたら具体的に話す。次の発電所の計画もある。',
+    keys:['決定の場面','段取り'] },
+  { id:'m7', cat:'特に困っていない', type:'背景を聞く', opening:'うちの発電所は特に問題もないですし、今のところ困ってはいないですね。',
+    persona:'発電所を複数持つ会社の社長。営業には警戒心がある。',
+    hidden:'本当はPCSの故障が増えていて、修理費がかさんでいる。将来は発電所の売却も考えている。枕詞を添えて丁寧に背景を聞かれたら、少しずつ話す。いきなり売り込まれると話を切り上げる。',
+    keys:['背景','迷いの特定','段取り'] }
+];
+function startMuhai(id){
+  const sc = MUHAI_SCENES.find(x=>x.id===id); if(!sc) return;
+  RP = { product:'ReFort', sessionId:null, category:'無敗営業：'+sc.cat, opening:sc.opening, followups:[], ctx:sc.persona, rep:ME.name, log:[{role:'assistant',content:sc.opening}], result:null, sales_type:'FS', muhai:sc };
+  go('roleplay');
+}
+function muhaiPanel(){
+  return `<div class="panel" style="border-top:4px solid var(--amber)"><div class="row" style="justify-content:space-between"><h2 style="margin:0">無敗営業：接戦シーンで練習する</h2><button class="btn sm" id="mhGuide">考え方を見る</button></div>
+    <p class="small muted" style="margin:6px 0 10px">お客様は「本当の迷い」を隠しています。すぐに説明や値引きで返さず、<b>何と何で迷っているか</b>を質問で掴んでから、<b>当社を選ぶ理由</b>で返してください。</p>
+    <div id="mhBox" style="display:none;margin-bottom:12px">${MUHAI_KEYS.map(x=>`<div class="fix q" style="margin-bottom:6px"><b>${esc(x.t)}</b>${esc(x.d)}</div>`).join('')}
+      <p class="small muted">出典：高橋浩一『無敗営業』の考え方をアースコムの商談向けに要約</p></div>
+    <div class="row">${MUHAI_SCENES.map(x=>`<button class="btn" data-mh="${x.id}" title="${esc(x.type)}">${esc(x.cat)}<span class="small muted">　${esc(x.type)}</span></button>`).join('')}</div></div>`;
+}
 function startRoleplay(sessionId, cat){
   const s = sessionId ? DATA.s.find(x=>x.id===sessionId) : null;
   let opening='', followups=[], category=cat||'', ctx='';
@@ -1319,7 +1378,10 @@ VIEWS.roleplay = () => {
     <div class="panel"><h2>${tp==='IS'?'架電の場面を選んで始める':'断り文句を選んで始める'}</h2>
     <div class="row">${tp==='IS' ? IS_SCENES.map((c,i)=>`<button class="btn" data-is="${i}">${esc(c.cat)}</button>`).join('') : (cats.length?cats.map(c=>c.cat):OBJ_CATS).map(c=>`<button class="btn" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <p class="small muted" style="margin-top:14px">採点基準：${esc(rb.name)}（${rb.items.map(x=>esc(x.name)).join('／')}）${tp==='FS'?'。育成カルテの「この商談をやり直す」から始めると、実際の商談の状況でロープレできます。':''}</p></div>
+    ${tp==='FS'?muhaiPanel():''}
     ${myRpHistory()}`;
+    document.querySelectorAll('button[data-mh]').forEach(b=>b.onclick=()=>startMuhai(b.dataset.mh));
+    const mg=$('#mhGuide'); if (mg) mg.onclick=()=>{ const x=$('#mhBox'); x.style.display=x.style.display==='none'?'block':'none'; };
     document.querySelectorAll('button[data-c]').forEach(b=>b.onclick=()=>startRoleplay(null,b.dataset.c));
     document.querySelectorAll('button[data-is]').forEach(b=>b.onclick=()=>startIsRoleplay(+b.dataset.is));
     document.querySelectorAll('button[data-tp]').forEach(b=>b.onclick=()=>{ VIEWS.roleplay.type=b.dataset.tp; try{ localStorage.setItem('scai_last_type',b.dataset.tp); }catch(e){} VIEWS.roleplay(); });
@@ -1327,7 +1389,7 @@ VIEWS.roleplay = () => {
   }
   const speech = ('webkitSpeechRecognition' in window)||('SpeechRecognition' in window);
   $('#main').innerHTML = `<div class="row" style="justify-content:space-between"><h1>AIロープレ</h1><div class="row"><button class="btn sm" id="voiceTg" aria-pressed="${TTS.on}">${TTS.on?'🔊 声あり':'🔇 声なし'}</button><button class="btn sm" id="voiceSet">🎚 声の調整</button><button class="btn sm" onclick="ttsStop();RP=null;go('roleplay')">断り文句を選び直す</button></div></div>
-  <p class="lead"><span class="tag">${esc(RP.sales_type||'FS')}</span> テーマ：<span class="tag red">${esc(RP.category)}</span>　${RP.challenge?`<span class="tag amber">学習コース ${esc(RP.challenge.level)}・${RP.challenge.pass}点で合格</span>`:RP.sessionId?'実商談の再現':'BANKから出題'}　<span id="voiceInfo"></span>　お客様は簡単には納得しません。</p>
+  <p class="lead"><span class="tag">${esc(RP.sales_type||'FS')}</span> テーマ：<span class="tag red">${esc(RP.category)}</span>　${RP.challenge?`<span class="tag amber">学習コース ${esc(RP.challenge.level)}・${RP.challenge.pass}点で合格</span>`:RP.muhai?`<span class="tag amber">無敗営業・${esc(RP.muhai.type)}</span>`:RP.sessionId?'実商談の再現':'BANKから出題'}　<span id="voiceInfo"></span>　お客様は簡単には納得しません。</p>
   <div class="chat" id="chat"></div>
   <div class="row" style="margin-top:10px;align-items:stretch">
     <textarea id="rpIn" rows="3" style="flex:1;min-width:220px" placeholder="営業として回答（Ctrl+Enterで送信）"></textarea>
@@ -1373,6 +1435,10 @@ function rpSystemBase(){
 追撃に使える疑問：${RP.followups.join('／')||'根拠・実績・費用対効果・社内決裁'}
 ${RP.challenge?`難易度：学習コース「${RP.challenge.level}」。この難易度に合わせて手強さを調整する。\n`:''}${RP.sales_type==='IS'
   ? '場面：インサイドセールスの電話。あなたは電話を受けた側。\nルール：1回の発言は20〜80字の電話の話し言葉。名乗りや用件が曖昧なら切ろうとする。担当者の確認・課題を聞く質問・予算や決裁者や時期の確認・FS商談の日程打診を自然にされたら、少しずつ情報を出し、筋が通っていれば日程に応じてもよい。お客様として以外の発言（解説や採点）はしない。'
+  : RP.muhai
+  ? `場面：無敗営業の接戦シーン（${RP.muhai.type}）。
+あなただけが知っている本当の事情（営業には最初から言わない）：${RP.muhai.hidden}
+ルール：1回の発言は40〜120字の話し言葉。営業が説明や売り込みばかりなら、本当の事情は明かさずに話を切り上げようとする。営業が適切な質問（他に何と比べているか・決め手・誰がいつ決めるか・「仮に〜なら」などの枕詞を添えた背景の質問）をしたら、本当の事情を少しずつ明かす。当社を選ぶ理由に納得できたら態度を軟化させる。お客様として以外の発言（解説や採点）はしない。`
   : 'ルール：1回の発言は40〜120字の話し言葉。営業の回答が数字だけ・根拠が曖昧・押し売りなら追撃する。実績→技術的根拠→無料診断の順で筋の通った説明を受けたら、少しずつ態度を軟化させる。お客様として以外の発言（解説や採点）はしない。'}`;
 }
 async function rpSend(){
@@ -1402,7 +1468,11 @@ async function rpGrade(){
 ${rbPrompt(rb)}
 ${rb.items.length}項目すべてを、1つも飛ばさず0〜100点で採点する（item は項目名どおり）。${passLine}点以上を合格。
 ${prevImp.length?`【前回（${fmtDate(prevTry.created_at)}・${prevTry.score}点）に指摘した「次に直す点」】\n${prevImp.map(x=>'・'+x).join('\n')}\nそれぞれ今回改善できたかを previous_check に書く（status：改善／一部改善／未改善／判断できない。evidence に今回の根拠）。\n`:''}JSONのみで返す：
-{"scores":[${scoreListJSON(rb,'根拠')}],"score":0,"feedback":"一番直すべき点を1〜2文で具体的に","good":["良かった点"],"improve":["次に直す点"],"model_answer":"模範回答（話し言葉200字程度）"${prevImp.length?',"previous_check":[{"issue":"","status":"","evidence":""}]':''}}
+${RP.muhai?`【無敗営業の観点】この場面（${RP.muhai.type}）で見る観点：
+${RP.muhai.keys.map(k=>{ const m=MUHAI_KEYS.find(x=>x.k===k); return '・'+m.t+'：'+m.d; }).join('\n')}
+お客様が隠していた本当の事情：${RP.muhai.hidden}
+各観点を muhai に評価し（status：できた／一部できた／できていない、comment に会話からの根拠）、採点基準の点数にも反映する。本当の事情を引き出せたかを found に書く。値引きを即答していたら必ず指摘する。
+`:''}{"scores":[${scoreListJSON(rb,'根拠')}],"score":0,${RP.muhai?'"muhai":[{"point":"観点名","status":"","comment":""}],"found":"引き出せた本音／引き出せなかった本音",':''}"feedback":"一番直すべき点を1〜2文で具体的に","good":["良かった点"],"improve":["次に直す点"],"model_answer":"模範回答（話し言葉200字程度）"${prevImp.length?',"previous_check":[{"issue":"","status":"","evidence":""}]':''}}
 ${convo}`;
   try{
     loading(true,'採点しています');
@@ -1411,6 +1481,7 @@ ${convo}`;
     g.scores = fs.scores; if (fs.missing.length) g.missing = fs.missing;
     if (g.scores.length) g.score = weighted(g.scores, rb.items);
     g.passed = (g.score||0)>=passLine; g.pass = passLine;
+    if (RP.muhai) g.muhai_scene = RP.muhai.id;
     Object.assign(g, { sales_type:tp, kind:'ロープレ', rubric:rb.name, items:rb.items.map(x=>({ name:x.name, points:+x.points||0 })), challenge_id:RP.challenge?.id||null, prev_id:prevTry?.id||null });
     RP.result=g;
     await insert('r',{ rep:me, rep_email:ME.email, session_id:RP.sessionId, category:RP.category, objection:RP.opening, score:g.score, passed:g.passed, feedback:g, log:RP.log });
@@ -2919,8 +2990,13 @@ ${text.slice(0,40000)}`;
 /* ============ ⑪ 使い方ガイド・更新情報 ============
    ★アプリを改善したら、ここ（APP_VERSION・CHANGELOG・GUIDE）を必ず更新する。
      画面のガイド・NEW表示・更新のお知らせ・Chatwork文面はすべてここから自動で作られる。 */
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.7.0';
 const CHANGELOG = [
+  { v:'2.7.0', date:'2026-12-23', title:'AIロープレに「無敗営業：接戦シーン」を追加', items:[
+    '高橋浩一『無敗営業』の考え方（楽勝・接戦・惨敗、接戦を制する3つの質問、当社を選ぶ理由、値引きで逃げない）をアースコムの商談向けにまとめ、ロープレで練習できるようにしました',
+    '場面は7つ：値引き要請／相見積もり中／来期にしたい／自分たちでやる／社内で検討します／失注の連絡／特に困っていない',
+    'お客様は「本当の迷い」を隠しています。適切な質問をすると少しずつ本音を明かし、値引きを即答するとさらに値引きを求めてきます',
+    '採点では、通常の採点基準に加えて「無敗営業の観点」（できた／一部できた／できていない）と、引き出せた本音を表示します' ]},
   { v:'2.6.0', date:'2026-12-22', title:'AIロープレの「声の調整」を追加', items:[
     'AIロープレ画面の「🎚 声の調整」で、感情の強さ・話す速さ・声の種類（ElevenLabsのVoice ID）・モデルを変えられます',
     '男性（冷静・疑い・苛立ち・納得）と女性（受付）の試し聞きができます。保存はマネージャー以上で、全員の声に反映されます',
