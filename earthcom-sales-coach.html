@@ -336,6 +336,12 @@ th.n{font-family:inherit;font-size:12px}
   .stamp-grid,.dash-stamps{grid-template-columns:repeat(2,1fr)!important}
 }
 
+.ms-card{border:1px solid #E1EAF3;border-radius:12px;padding:12px 14px;background:#fff}
+.ms-steps{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0}
+.ms-steps>div{background:#F1F5F9;border-radius:10px;padding:8px;text-align:center;font-size:12px;color:#5C6F84}
+.ms-steps>div b{display:block;font-size:11px;letter-spacing:.06em}.ms-steps>div span{display:block;font-weight:700;color:var(--navy)}.ms-steps>div small{display:block;font-size:11px}
+.ms-steps>div.ok{background:var(--green-bg);color:#1F6B57}.ms-steps>div.ok span{color:#1F6B57}
+@media (max-width:760px){ .ms-steps{grid-template-columns:repeat(5,minmax(56px,1fr));overflow-x:auto} .ms-steps>div small{display:none} }
 /* ===== FS DEBUT ===== */
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
 .db-study{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #EEF2F6}
@@ -837,8 +843,8 @@ const ICON = {
   cloud: `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3FA0F2"/><stop offset="1" stop-color="#1459B8"/></linearGradient></defs><path d="M18 50h30a12 12 0 0 0 1.5-23.9A17 17 0 0 0 16.4 29 10.5 10.5 0 0 0 18 50z" fill="url(#cg)"/><path d="M32 44V29m-7 6.5 7-7 7 7" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 };
 
-const NAV = [['grp','営業担当'],['home','plus','商談をAI分析'],['karte','list','育成カルテ'],['bank','gem','断り文句BANK'],['cases','book','事例ライブラリ'],['roleplay','play','AIロープレ'],['course','trophy','学習コース'],['predict','target','商談前予測'],['common','bulb','よくある断り文句'],
-  ['grp','FS DEBUT（育成・認定）'],['debut','trophy','育成状況'],['debutCeo','star','デビュー判定'],['debutSet','gear','育成プログラム設定'],['grp','責任者・社長'],['dash','chart','転換率ダッシュボード'],['learn','bars','学習進捗ボード'],['ceo','star','社長画面'],['kpi','gear','KPI設定'],['rubric','doc','採点基準'],['grp','ヘルプ'],['guide','help','使い方ガイド']];
+const NAV = [['grp','営業担当'],['today','star','今日の育成'],['mission','target','実商談ミッション'],['home','plus','商談をAI分析'],['karte','list','育成カルテ'],['bank','gem','断り文句BANK'],['cases','book','事例ライブラリ'],['roleplay','play','AIロープレ'],['course','trophy','学習コース'],['predict','target','商談前予測'],['common','bulb','よくある断り文句'],
+  ['grp','FS DEBUT（育成・認定）'],['debut','trophy','育成状況'],['debutCeo','star','デビュー判定'],['debutSet','gear','育成プログラム設定'],['grp','責任者・社長'],['growthCeo','chart','育成週報'],['dash','chart','転換率ダッシュボード'],['learn','bars','学習進捗ボード'],['ceo','star','社長画面'],['kpi','gear','KPI設定'],['rubric','doc','採点基準'],['grp','ヘルプ'],['guide','help','使い方ガイド']];
 document.getElementById('nav').innerHTML = NAV.map(n=>n[0]==='grp'?`<div class="grp">${n[1]}</div>`:`<button data-v="${n[0]}">${ICON[n[1]]}<span>${n[2]}</span></button>`).join('');
 const ROLE_JA = { admin:'管理者', manager:'マネージャー', sales:'営業', field:'現場', viewer:'閲覧のみ' };
 function renderMe(){
@@ -1108,6 +1114,7 @@ function prevCheckHtml(list, withSrc){
 function rpDetailHtml(g){
   const color = v => v>=70?'var(--green)':v>=50?'var(--amber)':'var(--red)';
   return `${(g.scores||[]).length?`<div class="bars" style="margin:6px 0 14px">${g.scores.map(x=>`<div class="bar" title="${esc(x.comment)}"><span class="lbl">${esc(x.item)}</span><div class="track"><div class="fill" style="width:${+x.score||0}%;background:${color(+x.score||0)}"></div></div><span class="v">${+x.score||0}</span></div>`).join('')}</div>`:''}
+    ${g.focus?`<div class="fix ${String(g.focus_check||'').startsWith('できた')?'q':'r'}" style="margin-bottom:10px"><b>今週の重点課題：${esc(g.focus)}</b>${esc(g.focus_check||'')}</div>`:''}
     ${(g.muhai||[]).length?`<h3>無敗営業の観点</h3>${g.found?`<div class="fix q" style="margin-bottom:8px"><b>お客様の本音</b>${esc(g.found)}</div>`:''}${g.muhai.map(m=>`<div class="fix ${m.status==='できた'?'q':'r'}" style="margin-bottom:6px"><b><span class="tag ${m.status==='できた'?'green':m.status==='一部できた'?'amber':'red'}">${esc(m.status||'-')}</span> ${esc(m.point||'')}</b>${esc(m.comment||'')}</div>`).join('')}`:''}
     ${(g.previous_check||[]).length?`<h3>前回の課題は改善できたか</h3>${prevCheckHtml(g.previous_check)}`:''}
     <div class="grid2"><div><h3>良かった点</h3><ul>${(g.good||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div><div><h3>次に直す点（NEXT ACTION）</h3><ul>${(g.improve||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div></div>
@@ -1336,7 +1343,7 @@ const MUHAI_SCENES = [
 ];
 function startMuhai(id){
   const sc = MUHAI_SCENES.find(x=>x.id===id); if(!sc) return;
-  RP = { product:'ReFort', sessionId:null, category:'無敗営業：'+sc.cat, opening:sc.opening, followups:[], ctx:sc.persona, rep:ME.name, log:[{role:'assistant',content:sc.opening}], result:null, sales_type:'FS', muhai:sc };
+  RP = { product:'ReFort', sessionId:null, category:'無敗営業：'+sc.cat, opening:sc.opening, followups:[], ctx:sc.persona, rep:ME.name, log:[{role:'assistant',content:sc.opening}], result:null, sales_type:'FS', muhai:sc , focus: VIEWS.roleplay.focus||'' };
   go('roleplay');
 }
 function muhaiPanel(){
@@ -1357,12 +1364,12 @@ function startRoleplay(sessionId, cat){
     opening = pick?.quote || cat; ctx = pick ? `${pick.customer}のような顧客。商品は${pick.product}。` : 'アースコムの提案を受けている事業会社の担当者。';
   }
   const sales_type = s ? metaOf(s).sales_type : (VIEWS.roleplay.type||'FS');
-  RP = { product: s?.product || DATA.o.find(o=>o.category===cat)?.product || '', sessionId, category, opening, followups, ctx, rep: ME.name || (s?.rep||''), log: opening?[{role:'assistant',content:opening}]:[], result:null, sales_type, polish: !!opening && opening!==cat };
+  RP = { product: s?.product || DATA.o.find(o=>o.category===cat)?.product || '', sessionId, category, opening, followups, ctx, rep: ME.name || (s?.rep||''), log: opening?[{role:'assistant',content:opening}]:[], result:null, sales_type, polish: !!opening && opening!==cat , focus: VIEWS.roleplay.focus||'' };
   go('roleplay');
 }
 function startIsRoleplay(i){
   const sc = IS_SCENES[i]; if(!sc) return;
-  RP = { product:'', sessionId:null, category:sc.cat, opening:sc.opening, followups:[], ctx:sc.persona, rep:ME.name, log:[{role:'assistant',content:sc.opening}], result:null, sales_type:'IS' };
+  RP = { product:'', sessionId:null, category:sc.cat, opening:sc.opening, followups:[], ctx:sc.persona, rep:ME.name, log:[{role:'assistant',content:sc.opening}], result:null, sales_type:'IS' , focus: VIEWS.roleplay.focus||'' };
   go('roleplay');
 }
 VIEWS.roleplay = () => {
@@ -1375,6 +1382,7 @@ VIEWS.roleplay = () => {
     ${tp==='IS'
       ? coachSay('練習のしかた', '私が電話を受けたお客様になります。<b>名乗りと用件 → 担当者接続 → 課題の深掘り → BANTC → FS商談の日程打診</b>の順で進めてください。最後に私が採点します。', {style:'margin-bottom:18px'})
       : coachSay('練習のしかた', '私が手強いお客様になって断り文句を言います。<b>実績 → 技術的根拠 → 無料診断</b>の順で、筋の通った説明を返してください。最後に私が採点します。', {style:'margin-bottom:18px'})}
+    ${VIEWS.roleplay.focus?`<div class="fix q" style="margin-bottom:14px"><b>今週の重点課題：${esc(VIEWS.roleplay.focus)}</b>どの場面を選んでも、お客様役がこの点を試してきます。採点でも重点的に見ます。 <button class="btn sm" onclick="VIEWS.roleplay.focus='';VIEWS.roleplay()">重点課題を外す</button></div>`:''}
     <div class="panel"><h2>${tp==='IS'?'架電の場面を選んで始める':'断り文句を選んで始める'}</h2>
     <div class="row">${tp==='IS' ? IS_SCENES.map((c,i)=>`<button class="btn" data-is="${i}">${esc(c.cat)}</button>`).join('') : (cats.length?cats.map(c=>c.cat):OBJ_CATS).map(c=>`<button class="btn" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <p class="small muted" style="margin-top:14px">採点基準：${esc(rb.name)}（${rb.items.map(x=>esc(x.name)).join('／')}）${tp==='FS'?'。育成カルテの「この商談をやり直す」から始めると、実際の商談の状況でロープレできます。':''}</p></div>
@@ -1425,7 +1433,8 @@ function drawChat(){
 function rpSystem(){
   return rpSystemBase() + `
 話し方のルール：言いよどみ・同じ言葉の繰り返し・「あの」「ちょっと」の多用はしない。耳で聞いて自然に分かる、実際の経営者や担当者の話し言葉にする。
-出力の形：発言の先頭に、そのときの感情を〈冷静〉〈困惑〉〈疑い〉〈苛立ち〉〈急ぎ〉〈関心〉〈納得〉から1つだけ付ける（例：〈疑い〉本当にそんなに上がるんですか？）。感情は会話の流れに合わせて変える。`;
+${RP.focus?`この練習の重点課題：「${RP.focus}」。営業がこの点を実践できるかを試す反応や質問を、会話の中で自然に入れる。
+`:''}出力の形：発言の先頭に、そのときの感情を〈冷静〉〈困惑〉〈疑い〉〈苛立ち〉〈急ぎ〉〈関心〉〈納得〉から1つだけ付ける（例：〈疑い〉本当にそんなに上がるんですか？）。感情は会話の流れに合わせて変える。`;
 }
 function rpSystemBase(){
   return `${companyFor(RP.product)}
@@ -1472,7 +1481,8 @@ ${RP.muhai?`【無敗営業の観点】この場面（${RP.muhai.type}）で見�
 ${RP.muhai.keys.map(k=>{ const m=MUHAI_KEYS.find(x=>x.k===k); return '・'+m.t+'：'+m.d; }).join('\n')}
 お客様が隠していた本当の事情：${RP.muhai.hidden}
 各観点を muhai に評価し（status：できた／一部できた／できていない、comment に会話からの根拠）、採点基準の点数にも反映する。本当の事情を引き出せたかを found に書く。値引きを即答していたら必ず指摘する。
-`:''}{"scores":[${scoreListJSON(rb,'根拠')}],"score":0,${RP.muhai?'"muhai":[{"point":"観点名","status":"","comment":""}],"found":"引き出せた本音／引き出せなかった本音",':''}"feedback":"一番直すべき点を1〜2文で具体的に","good":["良かった点"],"improve":["次に直す点"],"model_answer":"模範回答（話し言葉200字程度）"${prevImp.length?',"previous_check":[{"issue":"","status":"","evidence":""}]':''}}
+`:''}${RP.focus?`【今週の重点課題】「${RP.focus}」ができていたかを focus_check（できた／一部できた／できていない と根拠1文）に書く。
+`:''}{"scores":[${scoreListJSON(rb,'根拠')}],"score":0,${RP.focus?'"focus_check":"",':''}${RP.muhai?'"muhai":[{"point":"観点名","status":"","comment":""}],"found":"引き出せた本音／引き出せなかった本音",':''}"feedback":"一番直すべき点を1〜2文で具体的に","good":["良かった点"],"improve":["次に直す点"],"model_answer":"模範回答（話し言葉200字程度）"${prevImp.length?',"previous_check":[{"issue":"","status":"","evidence":""}]':''}}
 ${convo}`;
   try{
     loading(true,'採点しています');
@@ -1482,9 +1492,11 @@ ${convo}`;
     if (g.scores.length) g.score = weighted(g.scores, rb.items);
     g.passed = (g.score||0)>=passLine; g.pass = passLine;
     if (RP.muhai) g.muhai_scene = RP.muhai.id;
+    if (RP.focus) g.focus = RP.focus;
     Object.assign(g, { sales_type:tp, kind:'ロープレ', rubric:rb.name, items:rb.items.map(x=>({ name:x.name, points:+x.points||0 })), challenge_id:RP.challenge?.id||null, prev_id:prevTry?.id||null });
     RP.result=g;
-    await insert('r',{ rep:me, rep_email:ME.email, session_id:RP.sessionId, category:RP.category, objection:RP.opening, score:g.score, passed:g.passed, feedback:g, log:RP.log });
+    const rec = await insert('r',{ rep:me, rep_email:ME.email, session_id:RP.sessionId, category:RP.category, objection:RP.opening, score:g.score, passed:g.passed, feedback:g, log:RP.log });
+    RP.recId = rec?.id || null;
     showRpResult(g);
     if (g.passed && RP.challenge){ loading(false); try{ await giveStamp(findCh(RP.challenge.id), g.score); }catch(e){ alert('スタンプを記録できませんでした：'+saveErr(e)+whoDiag()); } }
   }catch(e){ alert('採点できませんでした：'+saveErr(e)+whoDiag()); }
@@ -1497,8 +1509,10 @@ function showRpResult(g){
     ${coachSay(g.passed?'合格です！':'ここを直せば合格', `<b>${esc(g.feedback)}</b>`, {style:'margin:10px 0 14px'})}
     ${rpDetailHtml(g)}
     <p class="small muted">このフィードバックは育成カルテと「あなたのロープレ履歴」から、いつでも見返せます。</p>
+    ${g.passed&&!RP.challenge?`<div class="fix q" style="margin:10px 0"><b>合格しただけでは「習得」ではありません</b>次は実際の商談で${M_TARGET}件実践して、お客様の反応を記録しましょう。<div style="margin-top:8px"><button class="btn primary" id="toMission">「${esc(RP.focus||RP.category)}」で実商談ミッションを始める</button></div></div>`:''}
     <div class="row">${g.passed?'':'<button class="btn red" id="retry">もう一度やる</button>'}${RP.challenge?`<button class="btn" onclick="go('course')">スタンプカードに戻る</button>`:`<button class="btn" onclick="RP=null;go('roleplay')">別の断り文句で練習</button>`}</div></div>`;
   const r=$('#retry'); if(r) r.onclick=()=>{ RP.log=[{role:'assistant',content:RP.opening}]; RP.result=null; go('roleplay'); };
+  const tm=$('#toMission'); if(tm) tm.onclick=()=>{ ttsStop(); newMission(RP.rep||ME.name, RP.focus||RP.category, RP.sales_type, { id:RP.recId, score:g.score }); };
 }
 function myRpHistory(){
   const rows = DATA.r.filter(r=>!ME.name||r.rep===ME.name).slice(0,20);
@@ -2147,7 +2161,8 @@ VIEWS.learn = () => {
     if (tr.length) return `<td class="lc"><span class="dot doing" title="${esc(ch.title)}：挑戦中（${tr.length}回・最高${Math.max(...tr.map(x=>x.score||0))}点）">${tr.length}</span></td>`;
     return `<td class="lc"><span class="dot" title="${esc(ch.title)}：未着手"></span></td>`; };
   const alertBlock=(title,list,fmt,cls='')=>`<div class="la ${cls}"><b>${title}<span>${list.length}人</span></b>${list.length?list.slice(0,12).map(x=>`<a href="#" data-lrep="${esc(x.r)}">${esc(x.r)}</a>${fmt?`<span class="small muted">${fmt(x)}</span>`:''}`).join(''):'<span class="small muted">なし</span>'}</div>`;
-  $('#main').innerHTML = `${banner()}<h1>学習進捗ボード</h1>
+  const lrOld = LR().due && LR().due < todayKey();
+  $('#main').innerHTML = `${banner()}<h1>学習進捗ボード</h1>${lrOld?`<div class="fix r" style="margin-bottom:14px"><b>学習ルールの期限（${esc(LR().due)}）が過ぎています</b>第19期の育成スケジュールに合わせて、「学習ルール」から開始日・中間・期限を更新してください。</div>`:''}
   <p class="lead">誰がどこまで進んでいるか、誰に声をかけるべきかを確認します。未達者の名前は責任者と社長だけに表示されます。</p>
   <div class="row no-print" style="margin-bottom:14px">
     <select id="lScope" style="width:auto"><option value="all">全社</option>${CONF.teams.map(t=>`<option value="team:${t.id}" ${f.scope==='team:'+t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select>
@@ -2990,8 +3005,16 @@ ${text.slice(0,40000)}`;
 /* ============ ⑪ 使い方ガイド・更新情報 ============
    ★アプリを改善したら、ここ（APP_VERSION・CHANGELOG・GUIDE）を必ず更新する。
      画面のガイド・NEW表示・更新のお知らせ・Chatwork文面はすべてここから自動で作られる。 */
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '3.0.0';
 const CHANGELOG = [
+  { v:'3.0.0', date:'2026-12-23', title:'「商談するたびに、営業が強くなる」育成の仕組みに', items:[
+    'アプリを開くと「今日の育成」が出るようにしました。今週の重点課題・今日のミッション（5つ）・実商談ミッション・スキルの状態を1画面で確認できます',
+    '個人別の重点課題：直近60日の商談AI分析とロープレから、いちばん弱い項目を自動で選びます（1週間に1つ）。責任者は手動で指定でき、全社共通課題も週1テーマで設定できます',
+    'AIロープレは重点課題を意識した出題・採点になり、「重点課題ができたか」を表示します',
+    '実商談ミッション：ロープレ合格後、実際の商談で3件実践してお客様の反応を記録し、責任者が習得認定します（学ぶ→練習→合格→顧客に実践→成果確認）',
+    '育成週報（責任者・社長）：実践率・ロープレ・ミッション状況、要対応（同じ課題で3回連続不合格／合格後も実商談で前進しない）、横展開の候補をまとめ、Chatworkにコピーできます',
+    'FS DEBUTのデビュー認定は、条件（本試験合格・必須項目LEVEL4・同行回数）を満たさない場合、例外理由の入力が必須になりました',
+    '学習ルールの期限が過ぎているときは、学習進捗ボードに更新を促す表示を出します' ]},
   { v:'2.7.0', date:'2026-12-23', title:'AIロープレに「無敗営業：接戦シーン」を追加', items:[
     '高橋浩一『無敗営業』の考え方（楽勝・接戦・惨敗、接戦を制する3つの質問、当社を選ぶ理由、値引きで逃げない）をアースコムの商談向けにまとめ、ロープレで練習できるようにしました',
     '場面は7つ：値引き要請／相見積もり中／来期にしたい／自分たちでやる／社内で検討します／失注の連絡／特に困っていない',
@@ -3099,6 +3122,18 @@ const CHANGELOG = [
     '商談をAI分析・育成カルテ・断り文句BANK・AIロープレ・商談前予測・転換率ダッシュボード・社長画面' ]}
 ];
 const GUIDE = [
+  { id:'today', who:'営業担当（IS・FS）', since:'3.0.0', when:'毎朝の業務開始時（2分）／業務終了時',
+    what:'今週の重点課題と、今日やる5つのミッションを確認します。',
+    steps:['「今週の重点課題」を読む（弱点から自動で決まり、責任者が変えることもあります）','今日のミッションを上から順に「開く」','ロープレ・商談分析・実商談の記録は、やると自動でチェックが入る','業務終了時に、実商談ミッションに実践結果を記録する'],
+    tips:['一度に複数を直そうとせず、1週間に1つの弱点に集中します','ロープレに合格しても、実商談で3件実践して認定されるまでは「習得」ではありません'] },
+  { id:'mission', who:'営業担当・責任者', since:'3.0.0', when:'ロープレ合格後／実商談の直後',
+    what:'練習したことを実際の商談で実践し、お客様の反応とともに記録します。3件そろうと責任者が習得認定します。',
+    steps:['ロープレ合格画面か「今日の育成」からミッションを始める','商談のたびに「実践を記録」（実践したこと・お客様の反応・前進したか）','3件そろったら責任者が内容を確認し、習得認定または差し戻し'],
+    tips:['HubSpotの案件IDを入れておくと、実際の案件と育成記録をつなげられます','認定された勝ちパターンは、事例ライブラリへ登録して横展開します'] },
+  { id:'growthCeo', who:'責任者・社長', since:'3.0.0', when:'毎週金曜（1on1・パイプライン共有ミーティングと一緒に）',
+    what:'育成が実商談の行動と成果に変わったかを確認し、来週の全社共通課題・介入・横展開を決めます。',
+    steps:['実践率と社員別の重点課題を確認','「判断事項」の要対応・要改善に、責任者の指導を指示','横展開の候補を公式教材にするか判断','全社共通課題を設定し、週報をChatworkにコピーして共有'],
+    tips:[] },
   { id:'debut', who:'FS DEBUT（新人・育成リーダー）', since:'2.3.0', when:'毎日の育成の終わり／同行・ロープレの直後',
     what:'FSデビューに向けた習熟度・商談同行・日別課題・試験を、新人ごとに1画面で管理します。',
     steps:['上のボタンで対象者（村田さん・荒井さん）を選ぶ','【勉強する】で教材を読み、確認問題（5問）に答える。技術編はAIロープレで練習する','【育成項目】で本人は自己評価、リーダーは担当領域の指導者評価（LEVEL1〜5）を入れる','同行したら【同行】で記録する（HubSpot案件IDも入れる）','【課題】で完了をチェックし、研修報告をChatworkにコピーして提出','リーダーは【試験】で模擬試験・本試験の点数を入れる'],
@@ -3518,7 +3553,7 @@ VIEWS.debutCeo = () => {
     <div class="db-dec"><div><b>育成プログラムの承認</b><div class="small muted">${P.approvedAt?`承認済み（${esc(P.approvedBy)} ${esc(md(P.approvedAt.slice(0,10)))}）`:'未承認：項目・日程・合格基準を確認して承認してください'}</div></div>${isCeo()?`<button class="btn ${P.approvedAt?'':'primary'}" id="cApp">${P.approvedAt?'承認を取り消す':'プログラムを承認'}</button>`:''}</div>
     ${P.trainees.map(t=>{ const m=lastMain(t), c=DB.certs[t];
       return `<div class="db-dec"><div><b>${esc(t)}　デビュー認定</b><div class="small muted">${m?`本試験 ${esc(m.date)}：${AREAS.map(a=>a.n+' '+m.scores[a.k]).join('／')}（${examPass(m)?'基準クリア':'基準未達'}）`:'本試験の記録がまだありません'}　LV${P.requiredLevel}到達 ${reached(t)}/${reqCount()}　同行 ${accOf(t).length}回</div>${c?`<div class="small">${c.status==='認定'?'<span class="tag green">認定</span>':'<span class="tag red">差し戻し</span>'} ${esc(c.by)} ${esc(md(String(c.at).slice(0,10)))} ${esc(c.note||'')}</div>`:''}</div>
-      ${isCeo()?`<div class="row"><button class="btn primary" data-cert="${esc(t)}" ${m&&examPass(m)?'':'title="本試験の基準クリア前でも判定できます"'}>認定する</button><button class="btn" data-back="${esc(t)}">差し戻す</button></div>`:''}</div>`; }).join('')}
+      ${isCeo()?`<div class="row"><button class="btn primary" data-cert="${esc(t)}" ${m&&examPass(m)?'':'title="条件未達の場合は例外理由が必要です"'}>認定する</button><button class="btn" data-back="${esc(t)}">差し戻す</button></div>`:''}</div>`; }).join('')}
   </div>
   <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">週次報告書</h2><div class="row"><button class="btn" id="cRep">Chatwork用にコピー</button><button class="btn go" id="cAi">AIに講評を書かせる</button></div></div>
     <div id="cAiWrap" style="display:none;margin-top:12px">${coachSay('育成の講評','<div id="cAiText" style="white-space:pre-wrap;font-size:14px"></div>')}</div></div>`;
@@ -3527,7 +3562,14 @@ VIEWS.debutCeo = () => {
     if (e.target.closest('#cApp')){ const on=!P.approvedAt; if(!confirm(on?'この育成プログラムを承認します。よろしいですか？':'承認を取り消します。よろしいですか？')) return;
       if (await dbSave(c=>{ c.program.approvedBy=on?ME.name:''; c.program.approvedAt=on?new Date().toISOString():''; }, on?'育成プログラムを承認':'プログラム承認を取り消し', on?'承認しました':'取り消しました')) go('debutCeo'); return; }
     const ce=e.target.closest('[data-cert]'), bk=e.target.closest('[data-back]');
-    if (ce||bk){ const t=(ce||bk).dataset.cert||(ce||bk).dataset.back; const note=prompt(ce?`${t}さんをFSデビュー認定します。コメント（任意）`:`${t}さんを差し戻します。理由と再試験の範囲`, ''); if (note===null) return;
+    if (ce||bk){ const t=(ce||bk).dataset.cert||(ce||bk).dataset.back;
+      const m=lastMain(t), lack=[];
+      if (!m) lack.push('本試験の記録がない'); else if (!examPass(m)) lack.push(`本試験が基準未達（各${P.passScore}点以上）`);
+      if (reached(t)<reqCount()) lack.push(`LEVEL${P.requiredLevel}未到達の必須項目が${reqCount()-reached(t)}件`);
+      if (accOf(t).length<P.accompanyTarget) lack.push(`商談同行が${accOf(t).length}/${P.accompanyTarget}回`);
+      let note;
+      if (ce && lack.length){ note=prompt(`${t}さんは認定条件を満たしていません。\n・${lack.join('\n・')}\n\nそれでも認定する場合は、例外として認定する理由を入力してください（必須）`, ''); if (note===null) return; if (!note.trim()) return toast('例外で認定する理由を入れてください'); note='【例外認定】'+note.trim()+'（未達：'+lack.join('／')+'）'; }
+      else { note=prompt(ce?`${t}さんをFSデビュー認定します。コメント（任意）`:`${t}さんを差し戻します。理由と再試験の範囲`, ''); if (note===null) return; }
       if (await dbSave(c=>{ c.certs[t]={ status:ce?'認定':'差し戻し', by:ME.name, at:new Date().toISOString(), note }; }, `${t}｜${ce?'デビュー認定':'差し戻し'}`, ce?'認定しました':'差し戻しました')) go('debutCeo'); }
   };
   $('#cRep').onclick = () => copy(debutWeekly());
@@ -3728,6 +3770,246 @@ ${kyozai()}`, max_tokens:3000 });
   };
 }
 
+/* ============ 今日の育成・個人別弱点克服・実商談ミッション（3.0.0） ============
+   考え方：学習した＝習得した、ではない／練習でできた＝現場でできる、ではない／育成した＝成果が出た、ではない
+   保存先：sales_coach_settings の growth（週ごとの重点課題・実商談ミッション・毎日のチェック） */
+const GR_KEY = 'growth';
+const GR_DEF = () => ({ common:{}, personal:{}, missions:[], daily:{}, history:[] });
+let GR = GR_DEF();
+async function readGrowth(){
+  if (!LOCAL){ const { data, error } = await sb.from('sales_coach_settings').select('value').eq('key',GR_KEY).maybeSingle(); if (error) throw error; return data?.value || null; }
+  return JSON.parse(localStorage.getItem('scai_'+GR_KEY)||'null');
+}
+const grNorm = v => ({ ...GR_DEF(), ...(v||{}) });
+async function loadGrowth(){ try{ GR = grNorm(await readGrowth()); }catch(e){ console.warn('育成データを読めませんでした', e); } }
+async function grSave(fn, note, msg){
+  try{
+    let cur = GR; try{ cur = grNorm(await readGrowth()); }catch(e){}
+    fn(cur);
+    if (note) cur.history = [{ at:new Date().toISOString(), by:ME.name||ME.email||'', note }, ...(cur.history||[])].slice(0,300);
+    if (!LOCAL){ const { error } = await sb.from('sales_coach_settings').upsert({ key:GR_KEY, value:cur, updated_by:ME.email||ME.name, updated_at:new Date().toISOString() }); if (error) throw error; }
+    else localStorage.setItem('scai_'+GR_KEY, JSON.stringify(cur));
+    GR = cur; if (msg) toast(msg); return true;
+  }catch(e){ alert('保存できませんでした：'+(e.message||e)+whoDiag()); return false; }
+}
+const ymd = d => { const x=new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; };
+const todayKey = () => ymd(new Date());
+const weekKey = (off=0) => ymd(weekRange(off)[0]);
+
+/* ----- 個人別の弱点（直近60日の商談AI分析＋AIロープレの項目別平均） ----- */
+function skillProfile(rep, type){
+  const since = Date.now() - 60*DAY, acc = {};
+  const add = (item, sc, src) => { if (sc==null || isNaN(+sc)) return; const k=item; (acc[k] ||= { item:k, sum:0, n:0, s:0, r:0 }); acc[k].sum+=+sc; acc[k].n++; acc[k][src]++; };
+  DATA.s.filter(s=>s.rep===rep && metaOf(s).sales_type===type && new Date(s.created_at)>=since).forEach(s=>{
+    const rb = rbOf(type, metaOf(s).kind); alignScores(s.analysis?.scores, rb.items).forEach((x,i)=>{ if (x) add(rb.items[i].name, x.score, 's'); }); });
+  DATA.r.filter(r=>r.rep===rep && rpType(r)===type && new Date(r.created_at)>=since).forEach(r=>{
+    const rb = rbOf(type,'ロープレ'); alignScores(r.feedback?.scores, rb.items).forEach((x,i)=>{ if (x) add(rb.items[i].name, x.score, 'r'); }); });
+  return Object.values(acc).map(x=>({ ...x, avg: Math.round(x.sum/x.n) })).sort((a,b)=>a.avg-b.avg);
+}
+const repType = rep => { const s=DATA.s.find(x=>x.rep===rep); if (s) return metaOf(s).sales_type; const r=DATA.r.find(x=>x.rep===rep); return r ? rpType(r) : 'FS'; };
+function themeOf(rep, wk=weekKey()){
+  const set = GR.personal?.[wk]?.[rep];
+  if (set?.theme) return { theme:set.theme, src:'manual', by:set.by };
+  const prof = skillProfile(rep, repType(rep)).filter(x=>x.n>=1);
+  if (prof.length) return { theme:prof[0].item, src:'auto', avg:prof[0].avg, n:prof[0].n };
+  return { theme:'', src:'none' };
+}
+const commonTheme = (wk=weekKey()) => GR.common?.[wk]?.theme || '';
+const missionsOf = rep => (GR.missions||[]).filter(m=>m.rep===rep);
+const activeMission = rep => missionsOf(rep).find(m=>m.status==='実践中' || m.status==='認定待ち' || m.status==='差し戻し');
+
+/* ----- 今日のミッション（5つ）。ロープレ・商談分析・実践記録は自動でチェック ----- */
+function dailyItems(rep){
+  const t = todayKey(), isToday = x => ymd(x.created_at)===t;
+  const did = (GR.daily?.[rep]?.[t]?.done) || [];
+  const m = activeMission(rep);
+  return [
+    { id:'karte', t:'前回の商談の改善ポイントを確認', app:'育成カルテ', min:'2分', go:'karte', done: did.includes('karte') },
+    { id:'predict', t:'今日の商談に向けた事前準備', app:'商談前予測', min:'5分', go:'predict', done: did.includes('predict') },
+    { id:'rp', t:'重点課題のAIロープレ', app:'AIロープレ', min:'5分', go:'roleplay', done: DATA.r.some(r=>r.rep===rep && isToday(r)), auto:true },
+    { id:'act', t:'実商談で改善ポイントを実践・記録', app:'実商談ミッション', min:'商談時', go:'mission', done: !!m && (m.logs||[]).some(l=>l.date===t), auto:true },
+    { id:'ana', t:'商談後のAI分析・振り返り（24時間以内）', app:'商談をAI分析', min:'5分', go:'home', done: DATA.s.some(s=>s.rep===rep && isToday(s)), auto:true }
+  ];
+}
+let TD = { rep:'' };
+VIEWS.today = (arg) => {
+  if (arg) TD.rep = arg;
+  const reps = [...new Set([...(MEMBERS||[]), ...DATA.s.map(s=>s.rep), ...DATA.r.map(r=>r.rep)])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ja'));
+  if (!TD.rep) TD.rep = ME.name || reps[0] || '';
+  const rep = TD.rep, type = repType(rep), th = themeOf(rep), ct = commonTheme(), prof = skillProfile(rep, type);
+  const items = dailyItems(rep), doneN = items.filter(x=>x.done).length, m = activeMission(rep);
+  const rpTh = th.theme ? DATA.r.filter(r=>r.rep===rep && (r.feedback?.focus===th.theme)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))) : [];
+  const trainee = (typeof DB!=='undefined') && DB.program?.trainees?.includes(rep);
+  const kpiLine = typeof convRate==='function' ? convRate(rep) : '';
+  $('#main').innerHTML = `${banner()}<p class="eyebrow">SALES COACH AI</p><h1>今日の営業育成</h1>
+  <p class="lead">アプリを開いたら、ここから。今日やることと、その理由がわかります。</p>
+  ${isLead() ? `<div class="row" style="margin:-6px 0 14px"><label class="small">表示する社員 <select id="tdRep">${reps.map(x=>`<option ${x===rep?'selected':''}>${esc(x)}</option>`).join('')}</select></label><span class="tag">${esc(TYPE_JA[type]||type)}</span></div>` : ''}
+  <div class="panel" style="border-left:6px solid var(--amber)">
+    <div class="small muted">今週の重点課題（個人別・1週間に1つ）</div>
+    <div class="row" style="justify-content:space-between;align-items:flex-end;margin:4px 0 8px"><h2 style="margin:0;font-size:24px">${th.theme?esc(th.theme):'まだ決まっていません'}</h2>
+      ${isLead()?`<button class="btn sm" id="tdSetTheme">重点課題を指定</button>`:''}</div>
+    <div class="small">${th.src==='auto'?`直近60日の商談分析・ロープレ（${th.n}件）で、いちばん点数が低い項目です（平均 <b>${th.avg}点</b>）。`:th.src==='manual'?`${esc(th.by||'責任者')}さんが指定した重点課題です。`:'商談のAI分析かAIロープレを1件以上行うと、弱点から自動で決まります。'}
+    ${ct?`<br>全社共通課題（今週）：<b>${esc(ct)}</b>`:''}</div>
+    ${rpTh.length?`<div class="small muted" style="margin-top:6px">この課題のロープレ：${rpTh.slice(0,5).reverse().map(r=>`${r.score}点`).join(' → ')}${rpTh.some(r=>r.passed)?'　<span class="tag green">合格済み</span>':''}</div>`:''}
+  </div>
+  <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">今日のミッション</h2><b class="num">${doneN} / ${items.length} 完了</b></div>
+    <div class="track" style="height:8px;margin:10px 0 6px"><div style="height:100%;width:${doneN/items.length*100}%;background:var(--green);border-radius:6px"></div></div>
+    ${items.map(x=>`<div class="db-task"><input type="checkbox" data-dm="${x.id}" ${x.done?'checked':''} ${x.auto?'disabled title="記録すると自動でチェックされます"':''} aria-label="${esc(x.t)}"><div style="flex:1"><b>${esc(x.t)}</b><div class="small muted">${esc(x.app)}　${esc(x.min)}${x.auto?'　（自動でチェック）':''}</div></div><button class="btn sm" data-tgo="${x.go}">開く</button></div>`).join('')}
+    <p class="small muted" style="margin:8px 0 0">商談前：予測と重点トーク練習 → 商談中：改善課題を実践 → 商談後24時間以内：AI分析 → 業務終了時：実践結果を記録</p></div>
+  <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">実商談ミッション</h2><button class="btn sm" data-tgo="mission">すべて見る</button></div>
+    ${m ? missionCard(m, true) : `<p class="small muted">ロープレに合格したら、実際の商談で3件実践して習得認定を受けます。</p><button class="btn" id="tdNewM" ${th.theme?'':'disabled'}>「${esc(th.theme||'重点課題')}」で実商談ミッションを始める</button>`}</div>
+  <div class="grid2">
+    <div class="panel"><h2>スキルの状態（直近60日）</h2>${prof.length?prof.map(x=>`<div class="db-bar"><div class="row" style="justify-content:space-between"><span>${esc(x.item)}</span><b class="num">${x.avg}</b></div><div class="track"><div style="height:100%;width:${x.avg}%;background:${x.avg>=70?'var(--green)':x.avg>=55?'var(--amber)':'var(--red)'};border-radius:6px"></div></div></div>`).join(''):'<p class="muted small">まだデータがありません</p>'}</div>
+    <div class="panel"><h2>ほかの予定</h2>
+      ${trainee?`<p>FS DEBUT：<a href="#" data-tgo="debut">育成状況を開く</a>（デビューテスト ${esc(DB.program.testDate)}）</p>`:''}
+      <p class="small">${kpiLine||''}</p>
+      <p class="small muted">金曜日：1on1・KPI確認・習得判定（既存のパイプライン共有ミーティングと一緒に行います）</p></div>
+  </div>`;
+  const sel=$('#tdRep'); if (sel) sel.onchange=()=>{ TD.rep=sel.value; VIEWS.today(); };
+  $('#main').onclick = async e => {
+    const g=e.target.closest('[data-tgo]'); if (g){ e.preventDefault(); const v=g.dataset.tgo;
+      if (v==='roleplay' && th.theme){ RP=null; VIEWS.roleplay.type=type; VIEWS.roleplay.focus=th.theme; }
+      if (v==='karte' || v==='predict') await markDaily(rep, v);
+      go(v==='mission'?'mission':v, v==='mission'?rep:(v==='debut'?rep:undefined)); return; }
+    if (e.target.closest('#tdSetTheme')) return setTheme(rep);
+    if (e.target.closest('#tdNewM')) return newMission(rep, th.theme, type);
+    const lg=e.target.closest('[data-mlog]'); if (lg) return logMission(lg.dataset.mlog);
+  };
+  $('#main').onchange = async e => { const c=e.target.closest('[data-dm]'); if(!c) return; await markDaily(rep, c.dataset.dm, c.checked); VIEWS.today(); };
+};
+async function markDaily(rep, id, on=true){
+  const t=todayKey();
+  await grSave(c=>{ c.daily ||= {}; c.daily[rep] ||= {}; const d = c.daily[rep][t] ||= { done:[] }; d.done = on ? [...new Set([...d.done, id])] : d.done.filter(x=>x!==id);
+    Object.keys(c.daily[rep]).sort().slice(0,-45).forEach(k=>delete c.daily[rep][k]); });
+}
+async function setTheme(rep){
+  const prof = skillProfile(rep, repType(rep));
+  const cur = themeOf(rep).theme;
+  const v = prompt(`${rep}さんの今週の重点課題（1つ）\n候補（点数の低い順）：${prof.slice(0,4).map(x=>`${x.item} ${x.avg}点`).join('／')||'データなし'}\n空欄で保存すると自動（いちばん低い項目）に戻します。`, cur||'');
+  if (v===null) return;
+  await grSave(c=>{ const wk=weekKey(); c.personal[wk] ||= {}; if (v.trim()) c.personal[wk][rep]={ theme:v.trim(), by:ME.name, at:new Date().toISOString() }; else delete c.personal[wk][rep]; }, `${rep}｜今週の重点課題「${v.trim()||'自動'}」`, '重点課題を保存しました');
+  go(CURRENT.view, CURRENT.arg);
+}
+
+/* ----- 実商談ミッション：LEARN → TRAINING → PASS → ACTION（実商談3件）→ RESULT（習得認定） ----- */
+const M_TARGET = 3;
+function mSteps(m){
+  const rps = DATA.r.filter(r=>r.rep===m.rep && (r.feedback?.focus===m.theme || r.category===m.theme));
+  const passed = m.rpScore>=80 || rps.some(r=>r.passed);
+  const n = (m.logs||[]).length;
+  return [
+    { k:'LEARN', t:'学ぶ', ok:true, d:'事例・教材で型を確認' },
+    { k:'TRAINING', t:'練習する', ok: rps.length>0 || !!m.rpId, d:`AIロープレ ${rps.length}回` },
+    { k:'PASS', t:'合格する', ok: passed, d: passed ? `合格（${m.rpScore||Math.max(...rps.map(r=>r.score||0))}点）` : '80点以上' },
+    { k:'ACTION', t:'顧客に実践', ok: n>=M_TARGET, d:`実商談 ${n}/${M_TARGET}件` },
+    { k:'RESULT', t:'成果を確認', ok: m.status==='習得認定', d: m.status==='習得認定' ? `認定（${esc(m.certBy||'')}）` : '責任者が習得認定' }
+  ];
+}
+function missionCard(m, compact){
+  const st = mSteps(m), n=(m.logs||[]).length;
+  return `<div class="ms-card"><div class="row" style="justify-content:space-between"><b>${esc(m.theme)}</b><span class="tag ${m.status==='習得認定'?'green':m.status==='差し戻し'?'red':m.status==='認定待ち'?'amber':''}">${esc(m.status)}</span></div>
+    <div class="ms-steps">${st.map(s=>`<div class="${s.ok?'ok':''}"><b>${s.k}</b><span>${s.t}</span><small>${s.d}</small></div>`).join('')}</div>
+    ${m.status==='差し戻し'&&m.note?`<div class="fix r" style="margin:6px 0"><b>差し戻しの理由</b>${esc(m.note)}</div>`:''}
+    ${(m.logs||[]).slice(compact?-2:0).map((l,i)=>`<div class="small" style="padding:6px 0;border-top:1px solid #EEF2F6"><b>${esc(md(l.date))} ${esc(l.deal||'')}</b>${l.hubspot?` <span class="muted">HubSpot ${esc(l.hubspot)}</span>`:''} <span class="tag ${l.effect==='前進した'?'green':l.effect==='変化なし'?'amber':'red'}">${esc(l.effect||'')}</span><br>実践：${esc(l.did||'')}<br>お客様の反応：${esc(l.reaction||'')}</div>`).join('')}
+    ${m.status!=='習得認定' && (m.rep===ME.name || isLead()) && n<M_TARGET+2 ? `<button class="btn sm primary" data-mlog="${m.id}" style="margin-top:8px">実商談の実践を記録（${n}/${M_TARGET}）</button>`:''}</div>`;
+}
+async function newMission(rep, theme, type, rp){
+  if (!theme) return toast('先に重点課題を決めてください');
+  if (activeMission(rep) && !confirm('進行中の実商談ミッションがあります。新しいミッションも始めますか？')) return;
+  const m = { id:'m'+Date.now(), rep, theme, type:type||repType(rep), rpId:rp?.id||null, rpScore:rp?.score||null, created:new Date().toISOString(), logs:[], status:'実践中' };
+  if (await grSave(c=>{ c.missions=[...(c.missions||[]), m]; }, `${rep}｜実商談ミッション開始「${theme}」`, '実商談ミッションを始めました。次の商談で実践しましょう')) go(CURRENT.view==='roleplay'?'today':CURRENT.view, CURRENT.view==='roleplay'?undefined:CURRENT.arg);
+}
+function logMission(id){
+  const m = GR.missions.find(x=>x.id===id); if(!m) return;
+  const el=document.createElement('div'); el.className='stamp-modal';
+  el.innerHTML=`<div class="stamp-box" role="dialog" aria-modal="true" aria-label="実商談の記録" style="max-width:560px;width:calc(100vw - 32px);text-align:left">
+    <button class="m-x" id="lX" aria-label="閉じる">×</button><h2 style="margin:0 0 4px">実商談の実践を記録</h2><p class="small muted" style="margin:0 0 12px">課題：<b>${esc(m.theme)}</b>（${(m.logs||[]).length+1}件目）</p>
+    <div class="grid2" style="gap:10px"><label>商談日<input type="date" id="lD" value="${todayKey()}"></label><label>案件名<input type="text" id="lDeal"></label>
+    <label style="grid-column:1/-1">HubSpot 案件ID（任意）<input type="text" id="lHs" placeholder="育成記録と実際の案件をつなぐため"></label></div>
+    <label style="display:block;margin-top:10px">実践したこと（何を言った・聞いたか）<textarea id="lDid" rows="2" placeholder="例：社長に相談すると言われた際、決裁者の判断基準と次回同席の可否を確認した"></textarea></label>
+    <label style="display:block;margin-top:10px">お客様の反応<textarea id="lRe" rows="2" placeholder="例：判断基準は回収年数5年以内。次回は社長同席で日程を確定"></textarea></label>
+    <label style="display:block;margin-top:10px">商談は進んだか<select id="lEf"><option>前進した</option><option>変化なし</option><option>後退した</option></select></label>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" id="lSave">記録する</button></div></div>`;
+  document.body.appendChild(el);
+  const close=()=>el.remove(); el.querySelector('#lX').onclick=close; el.onclick=e=>{ if(e.target===el) close(); };
+  el.querySelector('#lSave').onclick=async()=>{
+    const l={ id:'l'+Date.now(), date:el.querySelector('#lD').value, deal:el.querySelector('#lDeal').value.trim(), hubspot:el.querySelector('#lHs').value.trim(), did:el.querySelector('#lDid').value.trim(), reaction:el.querySelector('#lRe').value.trim(), effect:el.querySelector('#lEf').value, by:ME.name, at:new Date().toISOString() };
+    if (!l.deal || !l.did) return toast('案件名と実践したことを入れてください');
+    const ok = await grSave(c=>{ const x=c.missions.find(y=>y.id===id); if(!x) return; x.logs=[...(x.logs||[]), l]; if (x.logs.length>=M_TARGET && x.status!=='習得認定') x.status='認定待ち'; }, `${m.rep}｜実商談ミッション「${m.theme}」に記録（${l.deal}）`, '記録しました');
+    if (ok){ close(); const x=GR.missions.find(y=>y.id===id); if (x?.status==='認定待ち') toast(`${M_TARGET}件そろいました。責任者の習得認定を待っています`); go(CURRENT.view, CURRENT.arg); }
+  };
+}
+VIEWS.mission = (arg) => {
+  const rep = arg || TD.rep || ME.name;
+  const L = isLead() ? (GR.missions||[]) : missionsOf(rep);
+  const by = s => L.filter(m=>m.status===s);
+  $('#main').innerHTML = `${banner()}<p class="eyebrow">練習を成果につなげる</p><h1>実商談ミッション</h1>
+  <p class="lead">AIロープレに合格しただけでは「習得」としません。実際の商談で${M_TARGET}件実践し、お客様の反応とともに記録して、責任者が習得を認定します。</p>
+  ${isLead()&&by('認定待ち').length?`<div class="panel" style="border-left:6px solid var(--amber)"><h2>習得認定を待っています（${by('認定待ち').length}件）</h2>${by('認定待ち').map(m=>`<div style="margin-bottom:12px"><div class="small muted">${esc(m.rep)}</div>${missionCard(m)}<div class="row" style="justify-content:flex-end"><button class="btn primary" data-cert="${m.id}">習得を認定</button><button class="btn" data-back="${m.id}">差し戻す</button></div></div>`).join('')}</div>`:''}
+  ${['実践中','差し戻し','習得認定'].map(s=>by(s).length?`<div class="panel"><h2>${s}（${by(s).length}件）</h2>${by(s).map(m=>`<div style="margin-bottom:12px">${isLead()?`<div class="small muted">${esc(m.rep)}</div>`:''}${missionCard(m)}${s==='習得認定'&&isLead()?`<div style="text-align:right"><button class="btn sm" data-case="${m.id}">勝ちパターンとして事例ライブラリへ</button></div>`:''}</div>`).join('')}</div>`:'').join('')}
+  ${L.length?'':`<div class="empty">実商談ミッションはまだありません。<br>「今日の育成」の重点課題から始めるか、AIロープレに合格したあとに始められます。<br><button class="btn primary" style="margin-top:10px" onclick="go('today')">今日の育成へ</button></div>`}`;
+  $('#main').onclick = async e => {
+    const lg=e.target.closest('[data-mlog]'); if (lg) return logMission(lg.dataset.mlog);
+    const ce=e.target.closest('[data-cert]'), bk=e.target.closest('[data-back]');
+    if (ce){ const m=GR.missions.find(x=>x.id===ce.dataset.cert); if ((m.logs||[]).length<M_TARGET) return toast(`実商談が${M_TARGET}件そろっていません`);
+      const note=prompt(`${m.rep}さんの「${m.theme}」を習得認定します。確認したこと（任意）`, ''); if (note===null) return;
+      if (await grSave(c=>{ const x=c.missions.find(y=>y.id===m.id); Object.assign(x,{ status:'習得認定', certBy:ME.name, certAt:new Date().toISOString(), note }); }, `${m.rep}｜「${m.theme}」習得認定`, '習得を認定しました')) VIEWS.mission(arg); return; }
+    if (bk){ const m=GR.missions.find(x=>x.id===bk.dataset.back); const note=prompt('差し戻しの理由と、次の商談で見たいこと（必須）', ''); if (!note || !note.trim()) return toast('理由を入れてください');
+      if (await grSave(c=>{ const x=c.missions.find(y=>y.id===m.id); Object.assign(x,{ status:'差し戻し', note:note.trim(), certBy:ME.name, certAt:new Date().toISOString() }); }, `${m.rep}｜「${m.theme}」差し戻し`, '差し戻しました')) VIEWS.mission(arg); return; }
+    const cs=e.target.closest('[data-case]'); if (cs){ const m=GR.missions.find(x=>x.id===cs.dataset.case);
+      copy(`【勝ちパターン候補】${m.theme}（${m.rep}）\n${(m.logs||[]).map(l=>`・${l.date} ${l.deal}：${l.did} → ${l.reaction}（${l.effect}）`).join('\n')}`); toast('内容をコピーしました。事例ライブラリに貼り付けて登録してください'); go('cases'); }
+  };
+};
+
+/* ----- 社長・責任者：育成週報（育成の意思決定画面） ----- */
+VIEWS.growthCeo = () => {
+  const wk = weekRange(0), wkey = weekKey(), since = wk[0];
+  const reps = [...new Set([...DATA.s.filter(s=>new Date(s.created_at)>=new Date(Date.now()-60*DAY)).map(s=>s.rep), ...DATA.r.filter(r=>new Date(r.created_at)>=new Date(Date.now()-60*DAY)).map(r=>r.rep), ...(GR.missions||[]).map(m=>m.rep), ...Object.keys(GR.personal?.[wkey]||{})])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ja'));
+  const days = Math.max(1, Math.min(5, Math.ceil((Date.now()-since)/DAY)));
+  const rows = reps.map(rep=>{
+    const th = themeOf(rep, wkey);
+    let done=0; for (let i=0;i<days;i++){ const d=new Date(since); d.setDate(d.getDate()+i); const k=ymd(d); const man=(GR.daily?.[rep]?.[k]?.done||[]).length; const auto=(DATA.r.some(r=>r.rep===rep&&ymd(r.created_at)===k)?1:0)+(DATA.s.some(s=>s.rep===rep&&ymd(s.created_at)===k)?1:0)+(missionsOf(rep).some(m=>(m.logs||[]).some(l=>l.date===k))?1:0); done+=Math.min(5,man+auto); }
+    const rate = Math.round(done/(days*5)*100);
+    const rpw = DATA.r.filter(r=>r.rep===rep && new Date(r.created_at)>=since);
+    const ms = missionsOf(rep);
+    return { rep, th, rate, rpw, ms };
+  });
+  const alerts = [];
+  reps.forEach(rep=>{
+    const by={}; DATA.r.filter(r=>r.rep===rep).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at))).forEach(r=>{ const k=r.feedback?.focus||r.category||'-'; by[k] = r.passed ? 0 : (by[k]||0)+1; });
+    Object.entries(by).filter(([,n])=>n>=3).forEach(([k,n])=>alerts.push({ lv:'red', t:'要対応', rep, msg:`「${k}」のロープレで${n}回続けて不合格`, act:'責任者による個別ロープレ・採点基準の確認' }));
+    missionsOf(rep).filter(m=>m.status!=='習得認定').forEach(m=>{
+      const L=m.logs||[]; const last=L.length?L[L.length-1].at:m.created;
+      if (L.length>=2 && L.filter(l=>l.effect!=='前進した').length>=2) alerts.push({ lv:'amber', t:'要改善', rep, msg:`「${m.theme}」：ロープレ合格後も実商談で前進していない（${L.filter(l=>l.effect!=='前進した').length}/${L.length}件）`, act:'同行指導・お客様の反応の再分析' });
+      else if ((Date.now()-new Date(last))/DAY>=7) alerts.push({ lv:'amber', t:'停滞', rep, msg:`「${m.theme}」の実商談ミッションが7日以上記録なし`, act:'次の商談予定を確認' });
+    });
+  });
+  const certified = (GR.missions||[]).filter(m=>m.status==='習得認定' && new Date(m.certAt)>=new Date(Date.now()-30*DAY));
+  const avgRate = rows.length ? Math.round(rows.reduce((a,r)=>a+r.rate,0)/rows.length) : 0;
+  $('#main').innerHTML = `${banner()}<p class="eyebrow">CEO｜営業育成週報</p><h1>育成の意思決定</h1>
+  <p class="lead">見るのはロープレの細部ではなく、「育成が実商談の行動と成果に変わったか」です。</p>
+  <div class="grid4" style="margin-bottom:18px">
+    <div class="stat"><div class="small muted">今週の重点課題の実践率</div><div class="n ${avgRate>=90?'ok':''}">${avgRate}<span class="small">%</span></div><div class="small muted">目標90%（今日のミッション）</div></div>
+    <div class="stat"><div class="small muted">今週のAIロープレ</div><div class="n">${rows.reduce((a,r)=>a+r.rpw.length,0)}<span class="small">回</span></div><div class="small muted">合格 ${rows.reduce((a,r)=>a+r.rpw.filter(x=>x.passed).length,0)}回</div></div>
+    <div class="stat"><div class="small muted">実商談ミッション</div><div class="n">${(GR.missions||[]).filter(m=>m.status!=='習得認定').length}<span class="small">件 進行中</span></div><div class="small muted">認定待ち ${(GR.missions||[]).filter(m=>m.status==='認定待ち').length}件</div></div>
+    <div class="stat"><div class="small muted">育成介入が必要</div><div class="n ${alerts.length?'':'ok'}">${new Set(alerts.filter(a=>a.lv==='red').map(a=>a.rep)).size}<span class="small">名</span></div><div class="small muted">要対応のアラートがある社員</div></div>
+  </div>
+  <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">全社共通課題（今週）</h2>${isLead()?'<button class="btn sm" id="gcSet">設定する</button>':''}</div>
+    <p style="margin:8px 0 0">${commonTheme()?`<b>${esc(commonTheme())}</b>`:'<span class="muted">未設定（頻出する断り文句・失注要因から毎週1テーマ）</span>'}</p>
+    <p class="small muted">よく出ている断り文句（直近30日）：${topCats(DATA.o.filter(o=>new Date(o.created_at||Date.now())>=new Date(Date.now()-30*DAY))).slice(0,3).map(c=>`${esc(c.cat)}（${c.count}）`).join('／')||'データなし'}</p></div>
+  <div class="panel"><h2>社員別</h2><table class="db-tbl"><tr><th>社員</th><th>今週の重点課題</th><th>実践率</th><th>ロープレ（今週）</th><th>実商談ミッション</th></tr>
+    ${rows.map(r=>`<tr><td><a href="#" data-gr="${esc(r.rep)}">${esc(r.rep)}</a></td><td>${r.th.theme?esc(r.th.theme):'<span class="muted">未定</span>'}${r.th.src==='auto'?' <span class="small muted">自動</span>':''}</td><td class="num ${r.rate<60?'ng':''}">${r.rate}%</td><td class="num">${r.rpw.length}回${r.rpw.length?`（最高${Math.max(...r.rpw.map(x=>x.score||0))}点）`:''}</td><td>${r.ms.filter(m=>m.status!=='習得認定').map(m=>`${esc(m.theme)} ${(m.logs||[]).length}/${M_TARGET}`).join('<br>')||'-'}${r.ms.some(m=>m.status==='習得認定')?` <span class="tag green">認定${r.ms.filter(m=>m.status==='習得認定').length}</span>`:''}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">対象の社員がいません</td></tr>'}</table></div>
+  <div class="panel"><h2>社長・責任者の判断事項</h2>${alerts.length?alerts.map(a=>`<div class="fix ${a.lv==='red'?'r':'q'}" style="margin-bottom:6px"><span class="tag ${a.lv}">${a.t}</span> <span style="font-weight:700">${esc(a.rep)}</span>　${esc(a.msg)} <span class="small muted">→ ${esc(a.act)}</span></div>`).join(''):'<p class="muted">要対応の項目はありません</p>'}
+    ${certified.length?`<h3 style="margin-top:14px">横展開の候補（直近30日に習得認定）</h3>${certified.map(m=>`<div class="fix q" style="margin-bottom:6px"><span class="tag green">横展開</span> <b>${esc(m.theme)}</b>（${esc(m.rep)}）　複数の社員で再現できるか確かめ、公式教材にするか判断</div>`).join('')}`:''}
+    <p class="small muted" style="margin-top:10px">毎週決めること：①成果が上がった育成施策 ②つまずいている社員と原因 ③責任者の改善指導の実行 ④来週の全社共通課題 ⑤公式教材にする勝ちパターン</p></div>
+  <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">育成週報</h2><button class="btn" id="gcCopy">Chatwork用にコピー</button></div></div>`;
+  $('#main').onclick = async e => {
+    const g=e.target.closest('[data-gr]'); if (g){ e.preventDefault(); go('today', g.dataset.gr); return; }
+    if (e.target.closest('#gcSet')){ const v=prompt('今週の全社共通課題（1テーマ）', commonTheme()); if (v===null) return; await grSave(c=>{ c.common[weekKey()]={ theme:v.trim(), by:ME.name, at:new Date().toISOString() }; }, `全社共通課題「${v.trim()}」`, '保存しました'); VIEWS.growthCeo(); return; }
+    if (e.target.closest('#gcCopy')) copy(`[info][title]【営業育成週報】${md(wkey)}週[/title]■全社共通課題\n・${commonTheme()||'未設定'}\n[hr]■社員別（重点課題／実践率／ロープレ／実商談ミッション）\n${rows.map(r=>`・${r.rep}：${r.th.theme||'未定'}／${r.rate}%／${r.rpw.length}回／${r.ms.filter(m=>m.status!=='習得認定').map(m=>`${m.theme} ${(m.logs||[]).length}/${M_TARGET}`).join('、')||'なし'}`).join('\n')}\n[hr]■判断事項\n${alerts.map(a=>`・【${a.t}】${a.rep}：${a.msg} → ${a.act}`).join('\n')||'・なし'}\n${certified.length?`[hr]■横展開の候補\n${certified.map(m=>`・${m.theme}（${m.rep}）`).join('\n')}\n`:''}[/info]`);
+  };
+};
+
 /* ============ 起動 ============ */
 (async function boot(){
   try{ if (window.EC?.guard) await EC.guard({ allow:['admin','manager','sales'] }); }catch(e){ console.warn(e); }
@@ -3747,7 +4029,8 @@ ${kyozai()}`, max_tokens:3000 });
   await loadMembers();
   await loadDebut();
   await loadVoice();
-  go('home');
+  await loadGrowth();
+  go('today');
   markNavNew();
   showWhatsNew();
 })();
