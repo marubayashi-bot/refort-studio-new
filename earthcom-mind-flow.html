@@ -546,13 +546,7 @@ table.mcal th{font-size:11.5px;color:var(--ink2);padding:6px;border-bottom:1px s
     <div class="lg-s">PERSONAL STRATEGIC CALENDAR</div>
     <p class="tag">時間を管理するのではなく、未来を設計する。</p>
     <div id="loginErr"></div>
-    <button class="btn-w" id="btnGoogle"><span>G</span> Googleアカウントで続ける</button>
-    <label for="liMail">メールアドレス</label>
-    <input id="liMail" type="email" placeholder="marubayashi@earthcom-eco.jp" autocomplete="username">
-    <label for="liName">表示名</label>
-    <input id="liName" type="text" placeholder="丸林 信宏">
-    <button class="btn-g" id="btnMail">この端末で始める</button>
-    <p class="login-note">NOBUHIRO MARUBAYASHI 専用の戦略カレンダーです。初回は18期4Qのサンプル計画が入ります。</p>
+    <p class="login-note">NOBUHIRO MARUBAYASHI 専用です。会社のGoogleアカウントで本人確認をしています。</p>
   </div>
 </div>
 
@@ -575,6 +569,8 @@ table.mcal th{font-size:11.5px;color:var(--ink2);padding:6px;border-bottom:1px s
 <div id="modalHost"></div>
 <div id="toastHost"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./ec-auth.js"></script>
 <script>
 "use strict";
 /* =========================================================================
@@ -909,13 +905,32 @@ function seed() {
 }
 
 /* ---------- 認証（社内共通認証に差し替え可能） ---------- */
+const OWNER_EMAIL = 'marubayashi@earthcom-eco.jp';
+let AUTHED = false;                         /* 本人確認が済むまで何も描画しない */
 const Auth = {
-  signIn(user) {
-    DB.user = { id: uid(), name: user.name || 'ゲスト', email: user.email || '', provider: user.provider || 'email', at: new Date().toISOString() };
-    if (!DB.maps.length) seed();
-    Store.save(true); start();
+  /* クラウドの読み書きは、ログイン中の本人の証明で行う（公開キーだけでは通らない） */
+  async token() {
+    const r = await EC.supabase.auth.getSession();
+    const t = r.data.session && r.data.session.access_token;
+    if (!t) throw new Error('ログインが切れました。画面を開き直してください');
+    return t;
   },
-  signOut() { DB.user = null; Store.save(true); location.reload(); }
+  message(t) { $('#login').style.display = ''; $('#login').hidden = false; $('#loginErr').innerHTML = '<div class="err">' + esc(t) + '</div>'; },
+  async enter() {
+    if (typeof EC === 'undefined') { this.message('ログインの確認ができません。通信を確認して開き直してください。'); return; }
+    const me = await EC.guard({ allow: ['admin'] });
+    if (String(me.email || '').toLowerCase() !== OWNER_EMAIL) { this.message('このアプリは利用できません。'); return; }
+    AUTHED = true;
+    /* 端末に前からある保存キーは変えない（別の版で上書きしないため）。新しい端末だけ設定する */
+    if (!DB.user) {
+      DB.user = { id: uid(), name: me.full_name || '丸林 信宏', email: OWNER_EMAIL, provider: 'google', at: new Date().toISOString() };
+      if (!DB.maps.length) seed();
+      Store.save(true);
+    }
+    start();
+  },
+  /* 端末のデータと保存キーは残し、ログインだけを解除する */
+  signOut() { Store.save(true); EC.signOut(); }
 };
 
 /* ---------- ルーティング ---------- */
@@ -964,6 +979,7 @@ function parseHash() {
   return { name: p[0] || 'home', arg: p[1] || '' };
 }
 function render() {
+  if (!AUTHED) return;
   route = parseHash();
   renderNav(); renderTabs();
   const v = $('#view'); v.className = 'view' + (route.name === 'map' ? ' full' : '') + (['cal','pipeline','ai','data'].includes(route.name) ? ' wide' : '');
@@ -1221,7 +1237,7 @@ const AI = {
   async ask(prompt, system, max) {
     const r = await fetch(CONFIG.AI_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + CONFIG.AI_KEY },
+      headers: { 'Content-Type': 'application/json', 'apikey': CONFIG.AI_KEY, 'Authorization': 'Bearer ' + await Auth.token() },
       body: JSON.stringify({ prompt, system: system || '', max_tokens: max || 1200 })
     });
     if (!r.ok) throw new Error('AI応答エラー (' + r.status + ')');
@@ -5596,25 +5612,25 @@ async function aiImprove() {
    1行のキーバリューに全体を保存し、rev（版番号）で上書き事故を防ぐ
    ========================================================================= */
 const Cloud = {
-  url() { return (DB.settings.sb_url || CONFIG.SB_URL || '').replace(/\/+$/, ''); },
-  key() { return DB.settings.sb_key || CONFIG.SB_KEY || ''; },
-  table() { return DB.settings.sb_table || 'mindflow'; },
+  url() { return CONFIG.SB_URL; },
+  key() { return CONFIG.SB_KEY; },
+  table() { return 'mindflow'; },
   rowKey() { return 'db:' + (((DB.user || {}).email) || 'default'); },
   ready() { return !!(this.url() && this.key()); },
   enabled() { return !!DB.settings.cloud && this.ready(); },
-  headers(extra) {
-    return Object.assign({ apikey: this.key(), Authorization: 'Bearer ' + this.key(), 'Content-Type': 'application/json' }, extra || {});
+  async headers(extra) {
+    return Object.assign({ apikey: this.key(), Authorization: 'Bearer ' + await Auth.token(), 'Content-Type': 'application/json' }, extra || {});
   },
   async get() {
     const r = await fetch(this.url() + '/rest/v1/' + this.table() + '?key=eq.' + encodeURIComponent(this.rowKey()) + '&select=key,value,updated_at',
-      { headers: this.headers() });
+      { headers: await this.headers() });
     if (!r.ok) throw new Error('読み込みエラー (' + r.status + ')');
     const rows = await r.json();
     return rows && rows[0] ? rows[0].value : null;
   },
   async put(payload) {
     const r = await fetch(this.url() + '/rest/v1/' + this.table(),
-      { method: 'POST', headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      { method: 'POST', headers: await this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify([{ key: this.rowKey(), value: payload, updated_at: new Date().toISOString() }]) });
     if (!r.ok) { const t = await r.text(); throw new Error('保存エラー (' + r.status + ') ' + t.slice(0, 120)); }
     return true;
@@ -5728,22 +5744,16 @@ function cloudConflict(remote) {
 function cloudDialog() {
   const on = !!DB.settings.cloud;
   openModal('クラウド保存（複数端末で共有）',
-    '<div class="small muted" style="margin-bottom:10px">同じURLと鍵を各端末に入れると、PC・スマホ・タブレットで同じデータを見られます。保存は自動で、内容が変わってから数秒後にクラウドへ送ります。</div>' +
+    '<div class="small muted" style="margin-bottom:10px">各端末で同じGoogleアカウントにログインすると、PC・スマホ・タブレットで同じデータを見られます。保存は自動で、内容が変わってから数秒後にクラウドへ送ります。</div>' +
     '<div class="field"><label>クラウド保存</label><select id="clOn"><option value="1"' + (on ? ' selected' : '') + '>使う</option><option value="0"' + (!on ? ' selected' : '') + '>使わない（この端末だけ）</option></select></div>' +
-    '<div class="field"><label>Supabase URL</label><input id="clU" value="' + esc(DB.settings.sb_url || CONFIG.SB_URL) + '"></div>' +
-    '<div class="field"><label>公開キー（anon / publishable）</label><input id="clK" value="' + esc(DB.settings.sb_key || CONFIG.SB_KEY) + '"></div>' +
-    '<div class="row"><div class="field"><label>テーブル名</label><input id="clT" value="' + esc(DB.settings.sb_table || 'mindflow') + '"></div>' +
-      '<div class="field"><label>この端末の名前</label><input id="clN" value="' + esc(deviceName()) + '" placeholder="PC / iPad / スマホ"></div></div>' +
+    '<div class="row"><div class="field"><label>この端末の名前</label><input id="clN" value="' + esc(deviceName()) + '" placeholder="PC / iPad / スマホ"></div></div>' +
     '<div class="small muted" style="margin-top:6px">GASのURLと合言葉、カレンダー選択、期間設定もクラウド経由で他の端末へ引き継がれます。</div>' +
     '<div class="small muted">保存キー: ' + esc(Cloud.rowKey()) + '（ログイン中のメールアドレス単位）' +
       (DB.settings.cloudAt ? ' ／ 最終同期 ' + DB.settings.cloudAt.slice(5, 16).replace('T', ' ') + '（版' + (DB.settings.cloudRev || 0) + '）' : '') + '</div>' +
-    '<div class="sec-h" style="margin-top:14px"><h3>初回だけ必要な準備</h3></div>' +
-    '<div class="small muted">SupabaseのSQL Editorで次を1回実行してください。</div>' +
-    '<textarea readonly style="width:100%;min-height:120px;font-size:11px;margin-top:6px">' + esc(CLOUD_SQL) + '</textarea>',
+    '<div class="small muted">読み書きできるのは社長本人のログインだけです。</div>',
     [{ label: '保存して接続テスト', cls: 'pri', fn: async () => {
         DB.settings.cloud = $('#clOn').value === '1';
-        DB.settings.sb_url = $('#clU').value.trim(); DB.settings.sb_key = $('#clK').value.trim();
-        DB.settings.sb_table = $('#clT').value.trim() || 'mindflow'; DB.settings.deviceName = $('#clN').value.trim();
+        DB.settings.deviceName = $('#clN').value.trim();
         Store.save(true);
         if (!DB.settings.cloud) { closeModal(); render(); toast('この端末だけで保存します'); return; }
         if (!Cloud.ready()) return toast('URLと公開キーを入れてください', 'err');
@@ -5763,10 +5773,6 @@ function cloudDialog() {
       } },
      { label: '閉じる', fn: closeModal }]);
 }
-const CLOUD_SQL = 'create table if not exists public.mindflow (\n' +
-  '  key text primary key,\n  value jsonb not null,\n  updated_at timestamptz default now()\n);\n' +
-  'alter table public.mindflow enable row level security;\n' +
-  'create policy "mindflow rw" on public.mindflow for all using (true) with check (true);';
 
 /* =========================================================================
    仕分けナビ（GTDワークフロー・ナビゲーション）
@@ -6564,12 +6570,12 @@ function syncBanner() {
 }
 async function cloudList() {
   const r = await fetch(Cloud.url() + '/rest/v1/' + Cloud.table() + '?key=like.db:*&select=key,updated_at,dev:value->>device_name,at:value->>at,rev:value->>rev,uname:value->db->user->>name&order=updated_at.desc',
-    { headers: Cloud.headers() });
+    { headers: await Cloud.headers() });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return await r.json();
 }
 async function cloudGetKey(k) {
-  const r = await fetch(Cloud.url() + '/rest/v1/' + Cloud.table() + '?key=eq.' + encodeURIComponent(k) + '&select=key,value', { headers: Cloud.headers() });
+  const r = await fetch(Cloud.url() + '/rest/v1/' + Cloud.table() + '?key=eq.' + encodeURIComponent(k) + '&select=key,value', { headers: await Cloud.headers() });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const rows = await r.json();
   return rows && rows[0] ? rows[0].value : null;
@@ -6650,16 +6656,7 @@ function splash(done) {
 function boot() {
   DB = Store.load();
   splash(() => {});
-  if (DB.user) { start(); return; }
-  $('#btnGoogle').addEventListener('click', () => {
-    Auth.signIn({ name: '丸林 信宏', email: 'hankyo@earthcom-eco.jp', provider: 'google' });
-  });
-  $('#btnMail').addEventListener('click', () => {
-    const m = $('#liMail').value.trim(), n = $('#liName').value.trim();
-    if (!m || !/.+@.+\..+/.test(m)) { $('#loginErr').innerHTML = '<div class="err">メールアドレスの形式を確認してください。</div>'; return; }
-    Auth.signIn({ name: n || m.split('@')[0], email: m, provider: 'email' });
-  });
-  $('#liMail').addEventListener('keydown', e => { if (e.key === 'Enter') $('#btnMail').click(); });
+  Auth.enter().catch(e => Auth.message('ログインの確認に失敗しました: ' + e.message));
 }
 window.addEventListener('error', e => { toast('エラー: ' + (e.message || '不明なエラー'), 'err'); });
 window.addEventListener('resize', () => { if (route.name === 'map') { const d = $('#detail'); if (d && !isMobile()) d.hidden = false; mmRender(); } });
