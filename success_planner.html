@@ -1559,8 +1559,12 @@ async function cloudSet(key,value){if(!cloudOn)return;try{const{error}=await sb.
 /* ================= auth ================= */
 async function initAuth(){
   /* ===== 認証ゲート：会社のGoogleアカウントでログイン ===== */
-  await EC.guard({ allow:['admin','manager'] });
+  const me=await EC.guard({ allow:['admin'] });
+  if(String(me.email||'').toLowerCase()!=='marubayashi@earthcom-eco.jp'){
+    document.body.innerHTML='<p style="padding:40px;text-align:center">このアプリは利用できません。</p>';return;
+  }
   sb=EC.supabase;
+  spPrivateImages();
   cloudOn=true;
   const ov=el('loginOv'); if(ov) ov.style.display='none';
   setBadge();
@@ -1951,7 +1955,8 @@ async function mfLoad(force){
     try{
       const q=SB_URL+'/rest/v1/mindflow?key=eq.'+encodeURIComponent('db:'+m)+
         '&select=at:value->>at,tasks:value->db->tasks,days:value->db->strategy->days,top:value->db->settings->>top_goal,events:value->db->calendar_events';
-      const r=await fetch(q,{headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}});
+      const se=(await EC.supabase.auth.getSession()).data.session; if(!se)break;
+      const r=await fetch(q,{headers:{apikey:SB_KEY,Authorization:'Bearer '+se.access_token}});
       if(r.ok){const rows=await r.json();if(rows&&rows[0]&&rows[0].tasks){got=rows[0];got.from='cloud';break;}}
     }catch(e){console.warn('mfLoad',e);}
   }
@@ -2302,6 +2307,30 @@ function saveLife(){lsSet('life',life);cloudSet('life',life);}
 
 /* ================= photos ================= */
 const IMG_BUCKET='planner-img';
+/* 写真は非公開。保存済みの公開URLは開けないため、表示の直前に「社長のログインで発行した1時間だけ有効なURL」へ差し替える。
+   保存データの中身（url・path）は書き換えない */
+const spSigned={};
+async function spSign(path,fresh){
+  const c=spSigned[path];if(c&&!fresh&&c.t>Date.now())return c.u;
+  const{data,error}=await sb.storage.from(IMG_BUCKET).createSignedUrl(path,3600);if(error)throw error;
+  spSigned[path]={u:data.signedUrl,t:Date.now()+50*60000};return data.signedUrl;
+}
+async function spSwapImg(img){
+  const src=img.getAttribute('src')||'',m=src.match(/\/object\/public\/planner-img\/([^?#]+)/);if(!m)return;
+  try{const path=decodeURIComponent(m[1]),u=await spSign(path);if(img.getAttribute('src')===src){img.dataset.spPath=path;img.src=u;}}
+  catch(e){console.warn('写真を表示できません',e);}
+}
+function spPrivateImages(){
+  const scan=n=>{if(n.nodeType!==1)return;if(n.tagName==='IMG')spSwapImg(n);n.querySelectorAll('img').forEach(spSwapImg);};
+  new MutationObserver(ms=>ms.forEach(x=>x.type==='attributes'?spSwapImg(x.target):x.addedNodes.forEach(scan)))
+    .observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
+  /* 有効期限が切れていたら一度だけ取り直す */
+  document.addEventListener('error',async ev=>{const g=ev.target;
+    if(!g||g.tagName!=='IMG'||!g.dataset.spPath||!/\/object\/sign\//.test(g.src)||g.dataset.spRetry===g.src)return;
+    try{const u=await spSign(g.dataset.spPath,true);g.dataset.spRetry=u;g.src=u;}catch(e){}
+  },true);
+  scan(document.body);
+}
 function renderPhotos(kind){
   const arr=(kind==='day')?day.photos:life.visionImgs;
   const wrap=el(kind==='day'?'dayThumbs':'visionThumbs');
