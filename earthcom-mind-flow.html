@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>EARTHCOM MIND FLOW</title>
-<meta name="app-version" content="5.4.1">
+<meta name="app-version" content="5.6.0">
 <meta name="theme-color" content="#07152D">
 <meta name="description" content="MIND FLOW — PERSONAL STRATEGIC CALENDAR｜時間を管理するのではなく、未来を設計する。">
 <link rel="icon" type="image/png" sizes="32x32" href="nm-icon-32.png">
@@ -1000,7 +1000,7 @@ function renderNav() {
   }).join('');
   const u = DB.user || {};
   $('#sideMe').innerHTML = '<b>' + esc(u.name || '') + '</b>' + esc(u.email || '') +
-    '<div style="margin-top:6px">権限: ' + (ROLES[DB.settings.role] || '管理者') + ' ／ v5.5.0</div>' +
+    '<div style="margin-top:6px">権限: ' + (ROLES[DB.settings.role] || '管理者') + ' ／ v5.6.0</div>' +
     '<div style="margin-top:6px">' + (Cloud.enabled()
       ? '<span style="color:#7fd6a8">☁ 同期中</span>' + ' <a href="javascript:void(0)" onclick="syncStart()" style="color:#e0c98f;margin-left:4px">同期先を切り替える</a><br>' + (DB.settings.cloudAt ? ' <span style="opacity:.7">' + (d => (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'))(new Date(DB.settings.cloudAt)) + '</span>' : '')
       : '<a href="javascript:void(0)" onclick="syncStart()" style="color:#ffb86b">⚠ この端末だけに保存（同期する）</a>') + '</div>';
@@ -1039,7 +1039,7 @@ function viewHome() {
   const listCard = (title, arr, emptyMsg, more) => '<div class="card"><div class="pad" style="padding-bottom:6px"><div class="sec-h"><h3>' + title + '</h3><div class="sp"></div>' + (more || '') + '</div></div>' +
     (arr.length ? arr.slice(0, 5).map(li).join('') : '<div class="empty small">' + emptyMsg + '</div>') + '</div>';
 
-  $('#view').innerHTML = syncBanner() + homeHero() + reviewBanner() + btHomeCard() +
+  $('#view').innerHTML = syncBanner() + homeHero() + reviewBanner() + '<div id="arrive">' + arriveHTML() + '</div>' + btHomeCard() +
     '<div class="grid g4 keep2" style="margin-bottom:14px">' +
       kpi('📥 Inbox未整理', inbox.length, inbox.length ? '整理が必要' : '空になっています', inbox.length ? 'orange' : 'green', 'inbox') +
       kpi('⏰ 期限超過', od.length, od.length ? '今日中に再設定' : '超過なし', od.length ? 'red' : 'green', 'overdue') +
@@ -1075,6 +1075,59 @@ function viewHome() {
     '</div></div>';
 
   renderAISuggestions();
+  arriveLoad();
+}
+/* ---------- v5.6.0 届いた判断（社長専用の保管先から受け取る） ----------
+   HubSpotの条件に合った商談と、voice-logで社長が確定した指示を表示する。
+   社長が「受け取る」を押したものだけタスクにする。HubSpotには何も書き込まない */
+const ARRIVE_API = 'https://cdjhgntggssjjazvuzva.supabase.co/functions/v1/inbox';
+let ARR = { at: 0, decisions: [], tasks: [], err: '', busy: false };
+async function arriveCall(body) {
+  const r = await fetch(ARRIVE_API, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + await Auth.token() }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(r.status === 409 ? 'changed' : 'server');
+  return r.json();
+}
+const arriveKey = (k, x) => k === 'd' ? 'dec:' + x.id : 'voice:' + x.id + ':' + x.i + ':' + x.text;
+const arriveOpen = () => { const have = new Set(DB.tasks.map(t => t.ext_id).filter(Boolean));
+  return { d: ARR.decisions.filter(x => !have.has(arriveKey('d', x))), v: ARR.tasks.filter(x => !have.has(arriveKey('v', x))) }; };
+async function arriveLoad(force) {
+  if (ARR.busy || (!force && Date.now() - ARR.at < 60000)) return;
+  ARR.busy = true;
+  try { const r = await arriveCall({ op: 'inbox' }); ARR.decisions = r.decisions; ARR.tasks = r.tasks; ARR.err = '';
+    /* 前回タスクにしたのに、受け取り済みの記録だけ失敗したものを送り直す */
+    const have = new Set(DB.tasks.map(t => t.ext_id).filter(Boolean));
+    for (const x of ARR.decisions) if (have.has(arriveKey('d', x))) arriveCall({ op: 'decide', id: x.id, status: 'taken' }).catch(() => {});
+    for (const x of ARR.tasks) if (have.has(arriveKey('v', x))) arriveCall({ op: 'handed', id: x.id, i: x.i, text: x.text }).catch(() => {});
+  } catch (e) { ARR.err = '届いた判断を読み込めませんでした。'; }
+  ARR.at = Date.now(); ARR.busy = false;
+  const el = $('#arrive'); if (el) el.innerHTML = arriveHTML();
+}
+function arriveHTML() {
+  const { d, v } = arriveOpen();
+  if (!d.length && !v.length) return ARR.err ? '<div class="card pad small" style="margin-bottom:14px">' + esc(ARR.err) + ' <button class="btn sm" onclick="arriveLoad(true)">再読み込み</button></div>' : '';
+  const row = (k, x, i, title, sub, url) => '<div class="list-item" style="flex-wrap:wrap;align-items:flex-start"><div class="t" style="min-width:220px;flex:1 1 240px"><b style="white-space:normal;overflow-wrap:anywhere">' + esc(title) + '</b>' +
+    (sub ? '<div class="small muted" style="white-space:normal;margin-top:4px;line-height:1.7">' + esc(sub) + '</div>' : '') +
+    '<div class="meta"><span>行き先: ' + esc((GTD[x.gtd] || GTD.next).label) + '</span>' + ((x.owner || x.who) ? '<span>👤 ' + esc(x.owner || x.who) + '</span>' : '') +
+    (x.due ? '<span>📅 ' + esc(x.due) + '</span>' : '') + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">HubSpotで開く</a>' : '') + '</div></div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm pri" onclick="arriveTake(\'' + k + '\',' + i + ')">受け取る</button>' +
+    '<button class="btn sm" onclick="arriveTake(\'' + k + '\',' + i + ',\'inbox\')">Inboxで考える</button>' +
+    (k === 'd' ? '<button class="btn sm" onclick="arriveDrop(' + i + ')">対応しない</button>' : '') + '</div></div>';
+  return '<div class="card" style="margin-bottom:14px"><div class="pad" style="padding-bottom:6px"><div class="sec-h"><h3>届いた判断（' + (d.length + v.length) + '件）</h3><div class="sp"></div>' +
+    '<button class="btn sm" onclick="arriveLoad(true)">更新</button></div></div>' +
+    d.map((x, i) => row('d', x, i, x.title, x.reason, /^https:\/\/app\.hubspot\.com\//.test(x.url) ? x.url : '')).join('') +
+    v.map((x, i) => row('v', x, i, x.text, '話した記録から', '')).join('') + '</div>';
+}
+function arriveTake(k, i, to) {
+  const x = arriveOpen()[k][i]; if (!x) return;
+  mkTask({ title: k === 'd' ? x.title : x.text, gtd: to || (GTD[x.gtd] ? x.gtd : 'next'), owner: x.owner || x.who || '', due: x.due || '', notes: x.reason || '', url: x.url || '',
+    source: k === 'd' ? 'hubspot' : 'voice', ext_id: arriveKey(k, x) });
+  render(); toast('受け取りました');
+  arriveCall(k === 'd' ? { op: 'decide', id: x.id, status: 'taken' } : { op: 'handed', id: x.id, i: x.i, text: x.text }).catch(() => {});
+}
+async function arriveDrop(i) {
+  const x = arriveOpen().d[i]; if (!x) return;
+  try { await arriveCall({ op: 'decide', id: x.id, status: 'dismissed' }); ARR.decisions = ARR.decisions.filter(y => y.id !== x.id); render(); toast('対応しないにしました'); }
+  catch (e) { toast('通信できませんでした。もう一度お試しください', 'err'); }
 }
 function homeHero() {
   calInit();
@@ -5709,8 +5762,16 @@ async function cloudPull(silent) {
     if (!remote || !remote.db) { setCloudState('クラウドは空です', 'grey'); if (!silent) toast('クラウドにデータがありません。先に「クラウドへ保存」してください'); return; }
     const myRev = +DB.settings.cloudRev || 0;
     if ((+remote.rev || 0) <= myRev) { setCloudState('最新です', 'green'); if (!silent) toast('すでに最新です'); return; }
+    /* v5.6.0: この端末に、最後の同期より後の変更があれば、自動では上書きせず選んでもらう */
+    if (silent && localNewer()) { setCloudState('要確認', 'orange'); if (!_conflictShown) { _conflictShown = true; cloudConflict(remote); } return; }
     cloudApply(remote, silent);
   } catch (e) { setCloudState('同期エラー', 'red'); if (!silent) toast('取得に失敗: ' + e.message, 'err'); }
+}
+let _conflictShown = false;
+function localNewer() {
+  const at = DB.settings.cloudAt || '';
+  const top = [].concat(DB.tasks, DB.maps, DB.projects).reduce((m, x) => (x.updated_at || '') > m ? x.updated_at : m, '');
+  return !!DB.tasks.length && !!top && (!at || Date.parse(top) > Date.parse(at) + 10000);
 }
 function cloudApply(remote, silent) {
   /* クラウド接続情報と端末名だけはこの端末のものを残す。

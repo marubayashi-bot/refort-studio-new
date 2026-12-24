@@ -23,6 +23,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .go{background:var(--go);border-color:var(--go);color:#fff;font-weight:600}
 .link{border:0;background:none;padding:9px 6px;color:var(--sub);text-decoration:underline}
 .danger{color:var(--rec)}
+.ways{display:grid;gap:10px;margin-top:26px}.pick{display:flex;align-items:center;justify-content:center;min-height:46px;padding:9px 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;font-size:16px;color:var(--ink);position:relative}.pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%}.pick:focus-within{outline:3px solid #8CC5AE}.files{display:grid;gap:8px;margin:10px 0}.files button{text-align:left;overflow-wrap:anywhere}
 .talk{display:block;width:176px;height:176px;margin:9vh auto 22px;border:0;border-radius:50%;background:var(--rec);color:#fff;font-size:34px;font-weight:700}
 .center{text-align:center}
 textarea{width:100%;min-height:190px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card);resize:vertical}
@@ -50,103 +51,94 @@ nav button[aria-current=page]{color:var(--go);font-weight:700;box-shadow:inset 0
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-/* 社長専用の保管先ができたら、ここに関数のURLを入れる。空の間は「お試し」で動き、何も保存しない。 */
-const API = '';
-const DEMO = !API;
+/* 社長専用の保管先（marubayashi-private）の受け口。社長本人のログイン以外は拒否される */
+const API = 'https://cdjhgntggssjjazvuzva.supabase.co/functions/v1/inbox';
 const KINDS = ['事実','考え','感情','指示案','未決定'];
+const GTD = {today:'今日やる（2分以内）',next:'次にとるべき行動',waiting:'人に任せる（連絡待ち）',calendar:'日時が決まっている',project:'行動が2つ以上（プロジェクト）',someday:'いつかやる',reference:'資料として残す'};
+const MAX = 300000;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dayOf = t => new Date(t).toLocaleDateString('sv-SE');
 const hm = t => new Date(t).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
 const md = t => new Date(t).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric',weekday:'short'});
-let S = {view:'talk', entries:[], names:'', cur:null, q:'', err:''}, busy = false;
+let S = {view:'talk', entries:[], names:'', cur:null, q:'', err:'', more:null}, busy = false;
 
 /* 送れていない文字は、送信が済むまで端末に残す */
 const Q = {
   get(k,d){ try{ return JSON.parse(localStorage.getItem('voice.'+k)) ?? d }catch{ return d } },
-  set(k,v){ if(DEMO) return true; try{ v==null ? localStorage.removeItem('voice.'+k) : localStorage.setItem('voice.'+k,JSON.stringify(v)); return true }catch{ return false } }
+  set(k,v){ try{ v==null ? localStorage.removeItem('voice.'+k) : localStorage.setItem('voice.'+k,JSON.stringify(v)); return true }catch{ return false } }
 };
-const pending = () => DEMO ? [] : Q.get('pending',[]);
+const pending = () => Q.get('pending',[]);
 
-const demo = {
-  raw:'今日の大和ハウスの件。先方のキーマンがまだ明確になっていない。荒井さんには決裁者の判断基準を確認してもらいたい。私は本提案に同行するか検討する。',
-  items:[{kind:'事実',text:'大和ハウスの件は、先方のキーマンがまだ明確になっていない'},{kind:'指示案',text:'決裁者の判断基準を確認する',who:'荒井さん'},{kind:'未決定',text:'本提案に社長が同行するか'}]
-};
 async function api(body){
-  if(DEMO){
-    const e = S.entries.find(x=>x.id===body.id);
-    if(body.op==='add') return {entry:{id:body.id,raw:body.raw,created_at:body.created_at,confirmed:false,
-      items:(body.raw===demo.raw?demo.items:[{kind:'考え',text:body.raw}]).map(x=>({who:'',due:'',check:'',state:'',...x}))}};
-    if(body.op==='save') return {entry:{...e,items:body.items,confirmed:body.confirmed}};
-    if(body.op==='retry') return {entry:e};
-    return {ok:true};
-  }
   const {data} = await EC.supabase.auth.getSession();
   if(!data.session) throw new Error('login');
   const r = await fetch(API,{method:'POST',headers:{'content-type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify(body)});
-  if(!r.ok) throw new Error(r.status===403?'forbidden':'server');
+  if(!r.ok) throw new Error(r.status===403?'forbidden':r.status===413?'long':'server');
   return r.json();
 }
 let tt; function toast(m){ $('#toast').textContent=m; $('#toast').classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>$('#toast').classList.remove('on'),3500) }
 function put(e){ const i=S.entries.findIndex(x=>x.id===e.id); i<0?S.entries.push(e):S.entries[i]=e; S.entries.sort((a,b)=>b.created_at.localeCompare(a.created_at)) }
 function go(v){ S.view=v; S.cur=null; render(); scrollTo(0,0) }
 async function act(fn,msg){ if(busy) return; busy=true; document.querySelectorAll('main button').forEach(b=>b.disabled=true);
-  try{ await fn(); return true }catch(e){ toast(e.message==='forbidden'?'このアカウントでは使えません':msg||'通信できませんでした。もう一度お試しください'); return false }
+  try{ await fn(); return true }catch(e){ toast(e.message==='forbidden'?'このアカウントでは使えません':e.message==='long'?'文字数が多すぎます。30万文字以内に分けてください':e.message==='big'?'ファイルが大きすぎます（50MBまで）':e.message==='type'?'写真かPDFを選んでください':msg||'通信できませんでした。もう一度お試しください'); return false }
   finally{ busy=false; document.querySelectorAll('main button').forEach(b=>b.disabled=false) } }
 
 /* ---- 画面 ---- */
 function render(){
   const un = S.entries.filter(e=>!e.confirmed).length + pending().length;
-  $('#nav').innerHTML=[['talk','話す'],['today','今日'+(un?`（${un}）`:'')],['find','さがす']].map(([k,l])=>`<button data-go="${k}" ${S.view===k&&!S.cur?'aria-current="page"':''}>${l}</button>`).join('');
-  const top = DEMO?'<p class="note">お試し版です。話した内容は保存されず、画面を閉じると消えます。AIの仕分けもまだ動きません。</p>':S.err?`<p class="note">${esc(S.err)}</p>`:'';
+  $('#nav').innerHTML=[['talk','話す'],['today','確認'+(un?`（${un}）`:'')],['find','さがす']].map(([k,l])=>`<button data-go="${k}" ${S.view===k&&!S.cur?'aria-current="page"':''}>${l}</button>`).join('');
+  const top = S.err?`<p class="note">${esc(S.err)}</p>`:'';
   $('#app').innerHTML = top + (S.cur?vCard():{talk:vTalk,input:vInput,today:vToday,find:vFind}[S.view]());
 }
 function vTalk(){
   if(Q.get('draft','')) return vInput();
-  return `<button class="talk" data-a="talk">話す</button><p class="center">押したら、キーボードのマイクで話してください。<br>整理はいりません。</p>`+
-  (DEMO?'<p class="center"><button data-a="sample">例文で確認カードを見る</button></p>':'');
+  return `<button class="talk" data-a="talk">話す</button><p class="center">押したら、キーボードのマイクで話してください。<br>整理はいりません。</p>
+  <div class="ways"><button data-a="paste">文字・会議メモを貼る</button><label class="pick">写真・PDFを入れる<input id="file" type="file" accept="image/*,application/pdf" multiple></label></div>`;
 }
 function vInput(){
-  return `<h1>そのまま話してください</h1><p class="sub">キーボードのマイクを押して、話し終えたら「仕分ける」</p>
-  <textarea id="raw" maxlength="8000" aria-label="話した内容">${esc(Q.get('draft',''))}</textarea>
+  return `<h1>${S.paste?'文字を貼ってください':'そのまま話してください'}</h1><p class="sub">${S.paste?'会議の文字起こしは30万文字まで入ります。長いものは、社長の判断が必要なことだけを抜き出します。':'キーボードのマイクを押して、話し終えたら「仕分ける」'}</p>
+  <textarea id="raw" maxlength="${MAX}" aria-label="入れる内容">${esc(Q.get('draft',''))}</textarea>
   <div class="row"><button data-a="cancel">やめる</button><button class="go" data-a="send">仕分ける</button></div>`;
 }
 function vCard(){
   const c=S.cur;
   return `<h1>この整理でよいですか</h1><p class="sub">${md(c.created_at)} ${hm(c.created_at)}</p>
-  ${c.ai_error&&!c.items.length?'<p class="note">話した内容は保存しましたが、AIの仕分けができませんでした。</p><button data-a="retry">もう一度仕分ける</button>':''}
+  ${vFiles(c)}
+  ${c.source==='file'&&!c.items.length&&!c.ai_error?'<p class="sub">資料は保存しました。中身はまだAIに送っていません。</p><button data-a="read">AIに読ませて仕分ける</button>':''}
+  ${c.ai_error&&!c.items.length?`<p class="note">${c.ai_error==='file too large'?'内容は保存しました。資料が大きく（合計15MB超）、AIでは読めません。':'内容は保存しましたが、AIの仕分けができませんでした。'}</p><button data-a="${c.source==='file'?'read':'retry'}">もう一度仕分ける</button>`:''}
   <div class="card">${c.items.map((x,i)=>`<div class="item" data-i="${i}">
     <label>種類<select data-f="kind">${KINDS.map(k=>`<option ${k===x.kind?'selected':''}>${k}</option>`).join('')}</select></label>
     <textarea data-f="text" maxlength="1000" aria-label="内容">${esc(x.text)}</textarea>
     ${x.check?`<p class="note">${esc(x.check)}</p>`:''}
-    ${x.kind==='指示案'?`<div class="two"><label>担当<input data-f="who" maxlength="60" value="${esc(x.who)}" placeholder="未定"></label><label>期限<input data-f="due" type="date" value="${esc(x.due)}"></label></div>
-      <label class="fix"><input type="checkbox" data-f="fix" ${x.state==='確定'||x.state==='渡した'?'checked':''}>この内容で確定する</label>`:''}
+    ${x.kind==='指示案'?`<label>行き先<select data-f="gtd">${Object.entries(GTD).map(([k,l])=>`<option value="${k}" ${k===(x.gtd||'next')?'selected':''}>${l}</option>`).join('')}</select></label><div class="two" style="margin-top:8px"><label>担当<input data-f="who" maxlength="60" value="${esc(x.who)}" placeholder="未定"></label><label>期限<input data-f="due" type="date" value="${esc(x.due)}"></label></div>
+      <label class="fix"><input type="checkbox" data-f="fix" ${x.state==='確定'||x.state==='渡した'?'checked':''}>この内容で確定し、MIND FLOWへ渡す</label>`:''}
     <button class="link" data-a="drop" data-i="${i}">この項目を外す</button></div>`).join('')||'<p class="sub">項目はありません。</p>'}
     <button data-a="plus">項目を足す</button></div>
-  <details><summary>話した原文を見る</summary><p class="raw">${esc(c.raw)}</p></details>
+  ${c.raw_len?`<details><summary>原文を見る（${c.raw_len.toLocaleString()}文字）</summary><p class="raw" id="full">${esc(c.head)}</p>${c.raw_len>2000&&c.full===undefined?'<button data-a="full">続きを読み込む</button>':''}</details>`:''}
   <div class="row"><button data-a="later">あとで確認</button><button class="go" data-a="save">保存</button></div>
   <p class="center"><button class="link danger" data-a="del">この記録を削除</button></p>`;
 }
+const vFiles = e => e.files?.length?`<div class="files">${e.files.map((f,i)=>`<button data-a="file" data-id="${e.id}" data-i="${i}">${esc(f.name)}</button>`).join('')}</div>`:'';
 function vEntry(e){
-  return `<div class="card"><p class="sub">${md(e.created_at)} ${hm(e.created_at)}${e.confirmed?'':'　未確認'}</p>
-  ${e.items.map(x=>`<div class="line"><span class="kind">${esc(x.kind)}${x.state?'・'+esc(x.state):''}</span>${esc(x.text)}${x.who?`（${esc(x.who)}）`:''}${x.due?`　期限 ${esc(x.due)}`:''}</div>`).join('')||`<p class="raw">${esc(e.raw)}</p>`}
+  return `<div class="card"><p class="sub">${md(e.created_at)} ${hm(e.created_at)}${e.source==='meeting'?'　会議・長文':e.source==='file'?'　資料':''}${e.confirmed?'':'　未確認'}</p>
+  ${vFiles(e)}${e.items.map(x=>`<div class="line"><span class="kind">${esc(x.kind)}${x.state?'・'+esc(x.state):''}</span>${esc(x.text)}${x.who?`（${esc(x.who)}）`:''}${x.due?`　期限 ${esc(x.due)}`:''}${x.kind==='指示案'&&x.gtd?`<br><span class="sub">→ ${esc(GTD[x.gtd])}</span>`:''}</div>`).join('')||(e.head?`<p class="raw">${esc(e.head.slice(0,200))}${e.raw_len>200?'…':''}</p>`:'')}
   <div class="row"><button data-a="open" data-id="${e.id}">${e.confirmed?'直す':'確認する'}</button></div></div>`;
 }
 const flat = f => S.entries.filter(e=>e.confirmed).flatMap(e=>e.items.map((x,i)=>({e,x,i}))).filter(({x})=>f(x));
 function vToday(){
   const t=dayOf(Date.now()), un=S.entries.filter(e=>!e.confirmed), td=S.entries.filter(e=>e.confirmed&&dayOf(e.created_at)===t);
   const fix=flat(x=>x.kind==='指示案'&&x.state==='確定'), open=flat(x=>x.kind==='未決定'&&!x.state), p=pending();
-  return `<h1>今日の振り返り</h1><p class="sub">${md(Date.now())}</p>
-  ${p.length?`<h2>まだ送れていない（${p.length}件）</h2><div class="card">${p.map(x=>`<div class="line raw">${esc(x.raw)}</div>`).join('')}<div class="row"><button data-a="flush">いま送る</button></div></div>`:''}
+  return `<h1>確認する</h1><p class="sub">${md(Date.now())}</p>
+  ${p.length?`<h2>まだ送れていない（${p.length}件）</h2><div class="card">${p.map(x=>`<div class="line raw">${esc(x.raw.slice(0,200))}${x.raw.length>200?'…':''}</div>`).join('')}<div class="row"><button data-a="flush">いま送る</button></div></div>`:''}
   ${un.length?`<h2>未確認（${un.length}件）</h2>${un.map(vEntry).join('')}`:''}
-  ${fix.length?`<h2>MIND FLOWへ渡すタスク（${fix.length}件）</h2><div class="card">${fix.map(({x})=>`<div class="line">${esc(taskLine(x))}</div>`).join('')}
-    <div class="row"><button class="go" data-a="copy">まとめてコピー</button></div><p class="sub" style="margin:10px 0 0">MIND FLOWの「Inboxに追加」に貼ってから、下を押してください。</p><button data-a="handed">貼り付けた</button></div>`:''}
+  ${fix.length?`<h2>MIND FLOWで受け取り待ち（${fix.length}件）</h2><div class="card">${fix.map(({x})=>`<div class="line">${esc(taskLine(x))}<br><span class="sub">→ ${esc(GTD[x.gtd||'next'])}</span></div>`).join('')}<p class="sub" style="margin:10px 0 0">MIND FLOWを開くと、ホームの「届いた判断」に表示されます。</p></div>`:''}
   ${open.length?`<h2>まだ決めていないこと（${open.length}件）</h2><div class="card">${open.map(({e,x,i})=>`<div class="line">${esc(x.text)}<br><button data-a="settle" data-id="${e.id}" data-i="${i}">決まった</button></div>`).join('')}</div>`:''}
   <h2>今日の記録（${td.length}件）</h2>${td.map(vEntry).join('')||'<p class="sub">確認済みの記録はまだありません。</p>'}`;
 }
-function hits(){ const w=S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return S.entries.filter(e=>{ const t=(e.raw+' '+e.items.map(x=>x.kind+x.text+x.who+x.due).join(' ')+' '+md(e.created_at)+' '+dayOf(e.created_at)).toLowerCase(); return w.every(k=>t.includes(k)) }) }
-function results(){ const h=hits(); return `<p class="sub">${h.length}件${h.length>50?'（新しい50件を表示）':''}</p>`+h.slice(0,50).map(vEntry).join('') }
+function hits(){ if(S.more) return S.more; const w=S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return S.entries.filter(e=>{ const t=(e.head+' '+(e.files||[]).map(f=>f.name).join(' ')+' '+e.items.map(x=>x.kind+x.text+x.who+x.due).join(' ')+' '+md(e.created_at)+' '+dayOf(e.created_at)).toLowerCase(); return w.every(k=>t.includes(k)) }) }
+function results(){ const h=hits(); return `<p class="sub">${h.length}件${h.length>50?'（新しい50件を表示）':''}</p>`+h.slice(0,50).map(vEntry).join('')+(S.q.trim()?'<p class="center"><button data-a="deep">長い原文の中からも探す</button></p>':'') }
 function vFind(){
   return `<h1>さがす</h1><input id="q" type="search" value="${esc(S.q)}" placeholder="言葉、名前、12/23 など" aria-label="検索"><div id="res" style="margin-top:14px">${results()}</div>
   <h2>よく出る名前</h2><p class="sub">社員名や取引先名を入れておくと、聞き間違いに気づきやすくなります。</p>
@@ -156,10 +148,10 @@ const taskLine = x => x.text+(x.who?`（担当：${x.who}）`:'')+(x.due?`（期
 
 /* ---- 操作 ---- */
 function readCard(){ document.querySelectorAll('.item').forEach(el=>{ const x=S.cur.items[+el.dataset.i], g=f=>el.querySelector(`[data-f=${f}]`);
-  x.kind=g('kind').value; x.text=g('text').value.trim(); if(g('who')){ x.who=g('who').value.trim(); x.due=g('due').value }
-  if(x.kind==='指示案') x.state = g('fix')?.checked ? (x.state==='渡した'?'渡した':'確定') : ''; else { x.who=''; x.due=''; if(x.state!=='決着'||x.kind!=='未決定') x.state='' } }) }
+  x.kind=g('kind').value; x.text=g('text').value.trim(); if(g('who')){ x.who=g('who').value.trim(); x.due=g('due').value; x.gtd=g('gtd').value }
+  if(x.kind==='指示案') x.state = g('fix')?.checked ? (x.state==='渡した'?'渡した':'確定') : ''; else { x.who=''; x.due=''; x.gtd=''; if(x.state!=='決着'||x.kind!=='未決定') x.state='' } }) }
 async function submit(raw){
-  const job={id:crypto.randomUUID(),raw,created_at:new Date().toISOString()};
+  const job={id:crypto.randomUUID(),raw,source:S.paste&&raw.length>3000?'meeting':'memo',created_at:new Date().toISOString()};
   if(!Q.set('pending',[...pending(),job])){ toast('端末に下書きを残せませんでした。このまま送ります') }
   await act(async()=>{ toast('仕分けています…'); try{ const {entry}=await api({op:'add',...job}); put(entry); done(job.id); Q.set('draft',null); S.view='talk'; S.cur=structuredClone(entry); render(); scrollTo(0,0) }
     catch(e){ if(pending().some(x=>x.id===job.id)){ Q.set('draft',null); go('today') } throw e } },'送れませんでした。内容は残っています');
@@ -172,32 +164,52 @@ document.addEventListener('click',async ev=>{
   const b=ev.target.closest('button'); if(!b||busy) return;
   if(b.dataset.go) return go(b.dataset.go);
   const a=b.dataset.a, i=+b.dataset.i;
-  if(a==='talk'){ S.view='input'; render(); $('#raw').focus() }         // 押した流れの中でfocusし、iPhoneのキーボードを開く
-  else if(a==='sample') submit(demo.raw);
+  if(a==='talk'||a==='paste'){ S.paste=a==='paste'; S.view='input'; render(); $('#raw').focus() }         // 押した流れの中でfocusし、iPhoneのキーボードを開く
   else if(a==='cancel'){ if($('#raw').value.trim()&&!b.dataset.sure){ b.dataset.sure=1; b.textContent='消してやめる'; return } Q.set('draft',null); go('talk') }
   else if(a==='send'){ const v=$('#raw').value.trim(); v?submit(v):toast('まだ何も入っていません') }
   else if(a==='drop'){ readCard(); S.cur.items.splice(i,1); render() }
   else if(a==='plus'){ readCard(); S.cur.items.push({kind:'事実',text:'',who:'',due:'',check:'',state:''}); render() }
   else if(a==='later'){ readCard(); const c=S.cur; await act(()=>saveItems(c,c.items.filter(x=>x.text),c.confirmed)) && go('today') }
-  else if(a==='save'){ readCard(); const c=S.cur; if(await act(()=>saveItems(c,c.items.filter(x=>x.text),true))){ go('talk'); toast(DEMO?'お試しのため、保存はしていません':'保存しました') } }
+  else if(a==='save'){ readCard(); const c=S.cur; if(await act(()=>saveItems(c,c.items.filter(x=>x.text),true))){ go('talk'); toast('保存しました') } }
   else if(a==='retry') await act(async()=>{ const {entry}=await api({op:'retry',id:S.cur.id}); put(entry); S.cur=structuredClone(entry); render() });
+  else if(a==='read') await act(async()=>{ toast('資料を読んでいます…'); const {entry}=await api({op:'retry',id:S.cur.id,read:true}); put(entry); S.cur=structuredClone(entry); render() });
+  else if(a==='full') await act(async()=>{ const r=await api({op:'get',id:S.cur.id}); S.cur.full=1; $('#full').textContent=r.raw; b.remove() });
+  else if(a==='file'){ const e=S.cur?.id===b.dataset.id?S.cur:[...S.entries,...(S.more||[])].find(x=>x.id===b.dataset.id), w=window.open('','_blank');
+    const ok=await act(async()=>{ const r=await api({op:'file',id:e.id,path:e.files[i].path}); w?w.location=r.url:location.href=r.url }); if(!ok) w?.close() }
+  else if(a==='deep') await act(async()=>{ const r=await api({op:'search',q:S.q}); r.entries.forEach(put); S.more=r.entries; $('#res').innerHTML=results() });
   else if(a==='del'){ if(!b.dataset.sure){ b.dataset.sure=1; b.textContent='もう一度押すと削除します（戻せません）'; return }
     const id=S.cur.id; await act(async()=>{ await api({op:'delete',id}); S.entries=S.entries.filter(x=>x.id!==id) }) && (go('today'),toast('削除しました')) }
   else if(a==='open'){ S.cur=structuredClone(S.entries.find(x=>x.id===b.dataset.id)); render(); scrollTo(0,0) }
   else if(a==='settle'){ const e=S.entries.find(x=>x.id===b.dataset.id), it=structuredClone(e.items); it[i].state='決着'; await act(()=>saveItems(e,it,true)) && render() }
-  else if(a==='copy'){ try{ await navigator.clipboard.writeText(flat(x=>x.kind==='指示案'&&x.state==='確定').map(({x})=>taskLine(x)).join('\n')); toast('コピーしました') }catch{ toast('コピーできませんでした。文字を長押しして選んでください') } }
-  else if(a==='handed'){ const es=[...new Set(flat(x=>x.kind==='指示案'&&x.state==='確定').map(f=>f.e))];
-    await act(async()=>{ for(const e of es) await saveItems(e,e.items.map(x=>x.kind==='指示案'&&x.state==='確定'?{...x,state:'渡した'}:x),true) }); render() }
   else if(a==='flush'){ await act(flush); render() }
   else if(a==='names') await act(async()=>{ const n=$('#names').value.trim(); await api({op:'names',names:n}); S.names=n; toast('名前を保存しました') });
 });
-document.addEventListener('input',ev=>{ if(ev.target.id==='raw') Q.set('draft',ev.target.value); if(ev.target.id==='q'){ S.q=ev.target.value; $('#res').innerHTML=results() } });
-document.addEventListener('change',ev=>{ if(ev.target.dataset.f==='kind'){ readCard(); render() } });
-window.addEventListener('online',()=>{ if(!DEMO&&!S.cur&&S.view==='today'&&pending().length) act(flush).then(render) });
+document.addEventListener('input',ev=>{ if(ev.target.id==='raw') Q.set('draft',ev.target.value); if(ev.target.id==='q'){ S.q=ev.target.value; S.more=null; $('#res').innerHTML=results() } });
+/* 写真は長い辺2400pxのJPEGにして軽くする。PDFはそのまま */
+async function shrink(f){
+  if(f.type==='application/pdf') return f;
+  if(!f.type.startsWith('image/')&&!/\.(heic|heif|jpe?g|png)$/i.test(f.name)) throw new Error('type');
+  const u=URL.createObjectURL(f);
+  try{ const im=new Image(); im.src=u; await im.decode().catch(()=>{ throw new Error('type') }); const k=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight));
+    const c=document.createElement('canvas'); c.width=Math.round(im.naturalWidth*k); c.height=Math.round(im.naturalHeight*k); const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(im,0,0,c.width,c.height);
+    return await new Promise((ok,ng)=>c.toBlob(b=>b?ok(b):ng(new Error('type')),'image/jpeg',.88)) } finally{ URL.revokeObjectURL(u) }
+}
+async function addFiles(list){
+  if(list.length>10){ toast('1回に10個までです'); return }
+  const id=crypto.randomUUID(), files=[];
+  await act(async()=>{ for(const [n,f] of list.entries()){ toast(`保存しています（${n+1}／${list.length}）`);
+      const b=await shrink(f); if(b.size>52428800) throw new Error('big');
+      const u=await api({op:'upload',id,type:b.type}), r=await fetch(u.url,{method:'PUT',headers:{'content-type':b.type},body:b}); if(!r.ok) throw new Error('server');
+      files.push({path:u.path,name:f.name,type:b.type,size:b.size}) }
+    const {entry}=await api({op:'add',id,files,created_at:new Date().toISOString()}); put(entry); S.cur=structuredClone(entry); render(); scrollTo(0,0); toast('保存しました')
+  },'保存できませんでした。通信を確認して、もう一度選んでください');
+}
+document.addEventListener('change',ev=>{ if(ev.target.id==='file'){ const l=[...ev.target.files]; ev.target.value=''; if(l.length&&!busy) addFiles(l); return }
+   if(ev.target.dataset.f==='kind'){ readCard(); render() } });
+window.addEventListener('online',()=>{ if(!S.cur&&S.view==='today'&&pending().length) act(flush).then(render) });
 
 const load = src => new Promise((ok,ng)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=ng; document.head.append(s) });
 (async()=>{
-  if(DEMO) return render();
   try{
     await load('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'); await load('./ec-auth.js');
     await EC.guard({allow:['admin']});           // appを渡さず、社内のアプリ一覧に載せない。本人確認はサーバー側でも行う
