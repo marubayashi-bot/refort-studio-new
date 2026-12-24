@@ -371,6 +371,11 @@ th.n{font-family:inherit;font-size:12px}
 .db-grid50 span{aspect-ratio:1/0.9;display:grid;place-items:center;border-radius:8px;background:#EEF2F6;color:#5C6F84;font-family:var(--num);font-size:13px}
 .db-grid50 span.on{background:#2F7F6E;color:#fff;font-weight:700}.db-grid50 span.goal{outline:2px solid var(--amber);outline-offset:-2px}
 .db-acc{border-bottom:1px solid #EEF2F6;padding:10px 0}
+.db-stage{border:1px solid #E3EAF2;border-radius:12px;padding:10px 12px;margin-top:10px;background:rgba(255,255,255,.7)}
+.db-stage summary{cursor:pointer;line-height:1.9}
+.db-stage .db-tbl{margin-top:6px;font-size:12.5px}
+.db-stage .db-tbl td:nth-child(-n+7),.db-stage .db-tbl th{white-space:nowrap}
+@media (max-width:760px){ .db-stage .db-tbl{display:block;overflow-x:auto} }
 .db-task{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid #EEF2F6}.db-task input{width:20px;height:20px;margin-top:3px}
 .db-task.late b{color:var(--red)}
 .db-tbl{width:100%;border-collapse:collapse;font-size:13px}.db-tbl th,.db-tbl td{padding:8px 6px;border-bottom:1px solid #E6ECF2;text-align:left}.db-tbl th{color:var(--muted);font-weight:700;font-size:12px}.db-tbl td.ng{color:var(--red);font-weight:700}
@@ -2998,8 +3003,14 @@ ${text.slice(0,40000)}`;
 /* ============ ⑪ 使い方ガイド・更新情報 ============
    ★アプリを改善したら、ここ（APP_VERSION・CHANGELOG・GUIDE）を必ず更新する。
      画面のガイド・NEW表示・更新のお知らせ・Chatwork文面はすべてここから自動で作られる。 */
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.2.0';
 const CHANGELOG = [
+  { v:'3.2.0', date:'2026-12-24', title:'商談同席の育成計画表（50回帳のデジタル版）', items:[
+    'FS DEBUTの【同行】に「商談同席の育成計画表」を追加。PH03・PH04ごとに10回（見学3回・伴走7回）の予定・提案者・同席者・実施状況を1画面で見られます',
+    '予定の期間を過ぎても記録がない回は「未実施（予定超過）」と赤で表示し、デビュー判定の「止まっている育成」と週次報告にも出ます',
+    '同行の記録に「計画表のどの回か」「提案者」「次の合意（取れた／取れなかった／保留）」「お客様の発言」「次の一手」を追加',
+    '育成プログラム設定で、フェーズごとの目的・期限・社長テスト日・実施予定を変更できます。対象者ごとの予定変更は計画表の「予定を変更」から',
+    '計画表をChatwork用にコピーできます。スプレッドシート「FS商談同席」「育成計画（FS新人）」への入力は不要になります' ]},
   { v:'3.1.0', date:'2026-12-24', title:'第19期 IS・FS育成方針（社長決定）を反映', items:[
     '採点基準をIS・FS別の5項目にそろえました（FS：課題の合意形成／提案と課題の一致／決裁者・窓口・社内決裁フロー／懸念への対応／次回行動・受注への合意。IS：課題の把握／BANTC・窓口・決裁フロー／仮説と質問の質／商談目的の合意／引き継ぎの正確さ）',
     'AIロープレの合格（練習合格）を70点にしました。月次の実力テストは80点以上かつ全項目60点（12/20点）以上が合格です',
@@ -3320,11 +3331,18 @@ const DB_ITEMS = () => { _diN=0; return [
   di('tool','商談パイプラインで自分の案件の停滞地点を確認する','営業方針2(4)'),
   di('tool','Chatworkで日報・研修報告を期限内に出す','情報マネジメント方針4')
 ].map(x=>({ ...x, id:'i'+String(++_diN).padStart(2,'0') })); };
+/* 商談同席の育成計画（50回帳のデジタル版）。フェーズごとに10回：見学3回（先輩が提案・本人が同席）→ 伴走7回（本人が提案・大河原が同席） */
+const DB_STAGES = () => [
+  { ph:'PH03', goal:'PH03提案が一人でできる', start:'2026-12-21', due:'2027-01-29', test:'2027-01-27', retest:'2027-01-29',
+    plans:['〜1/8','1/4〜1/8','1/4〜1/8','1/12〜1/15','1/12〜1/15','1/18〜1/22','1/18〜1/22','1/18〜1/22','1/25〜1/26','1/25〜1/26'] },
+  { ph:'PH04', goal:'PH04提案が一人でできる', start:'2027-02-01', due:'2027-02-26', test:'2027-02-24', retest:'2027-02-26',
+    plans:['2/1〜2/5','2/1〜2/5','2/1〜2/5','2/8〜2/12','2/8〜2/12','2/8〜2/12','2/15〜2/19','2/15〜2/19','2/15〜2/19','〜2/22'] }
+];
 const DB_DEF = () => ({
   program:{ id:'p1', name:'IS → FS 転換コース', phases:'PH03（1月）→PH04（2月）', testDate:'2027-01-27', start:'2026-12-21',
     trainees:['村田悠真','荒井貴宏'], leaders:{ knowledge:'石野由香', skill:'大河原天音', tool:'石井錬' }, mentor:'石野由香',
     accompanyTarget:10, accompanyTotal:50, passScore:80, requiredLevel:4, staleDays:3, rpFailAlert:3, provMin:60, provDays:60, fullAgree:3, observeTarget:3,
-    items:DB_ITEMS(), tasks:[], approvedBy:'', approvedAt:'' },
+    items:DB_ITEMS(), tasks:[], approvedBy:'', approvedAt:'', stages:DB_STAGES() },
   templates:[], levels:{}, accompany:[], exams:[], certs:{}, taskDone:{}, history:[]
 });
 let DB = DB_DEF();
@@ -3367,6 +3385,28 @@ const accKind = a => a.kind || (/見学/.test(a.scope||'') ? '見学' : '伴走'
 const obsN = t => accOf(t).filter(a=>accKind(a)==='見学').length;
 const escN = t => accOf(t).filter(a=>accKind(a)==='伴走').length;
 const shadowN = t => obsN(t) + escN(t);
+const stagesOf = () => (dbP().stages && dbP().stages.length) ? dbP().stages : DB_STAGES();
+const slotKind = n => n <= (dbP().observeTarget||3) ? '見学' : '伴走';
+/* 「1/4〜1/8」「〜2/22」「12/10」の最後の日付を、ステージの期限の年で日付にする */
+function planEnd(txt, st){ const m=[...String(txt||'').matchAll(/(\d{1,2})\/(\d{1,2})/g)].pop(); if (!m) return ''; const due=new Date(st.due||Date.now());
+  let y=due.getFullYear(); const mo=+m[1]; if (mo > due.getMonth()+1 + 1) y--; return `${y}-${String(mo).padStart(2,'0')}-${String(+m[2]).padStart(2,'0')}`; }
+/* 対象者×ステージの10枠。記録の planKey で紐づけ、未紐づけの記録は同じフェーズの空き枠に順に入れる */
+function slotsOf(t, st){
+  const P=dbP(), N=P.accompanyTarget||10, ed=((DB.planEdits||{})[t])||{};
+  const recs=accOf(t).filter(a=>accKind(a)!=='単独');
+  const slots=Array.from({length:N},(_,i)=>{ const n=i+1, key=st.ph+'-'+n, e=ed[key]||{}, kind=slotKind(n);
+    return { n, key, kind, plan:e.plan??(st.plans||[])[i]??'', proposer:e.proposer||(kind==='見学'?P.leaders.skill:t), partner:e.partner||(kind==='見学'?t:P.leaders.skill), rec:null }; });
+  recs.filter(a=>a.planKey && a.planKey.startsWith(st.ph+'-')).forEach(a=>{ const sl=slots.find(x=>x.key===a.planKey); if (sl && !sl.rec) sl.rec=a; });
+  const used=new Set(slots.filter(x=>x.rec).map(x=>x.rec.id));
+  recs.filter(a=>!used.has(a.id) && !a.planKey && String(a.phase||'').startsWith(st.ph)).forEach(a=>{ const sl=slots.find(x=>!x.rec && x.kind===accKind(a)) || slots.find(x=>!x.rec); if (sl) sl.rec=a; });
+  const today=new Date().toISOString().slice(0,10);
+  slots.forEach(x=>{ const end=planEnd(x.plan, st); x.end=end;
+    x.state = x.rec ? 'done' : (end && end<today ? 'late' : (end && daysTo(end)<=7 ? 'soon' : 'plan')); });
+  return slots;
+}
+const stageSum = (t, st) => { const L=slotsOf(t,st); return { L, done:L.filter(x=>x.rec).length, obs:L.filter(x=>x.rec&&x.kind==='見学').length, esc:L.filter(x=>x.rec&&x.kind==='伴走').length,
+  late:L.filter(x=>x.state==='late'), agree:L.filter(x=>x.rec?.agreeNext).length }; };
+const curStage = t => { const today=new Date().toISOString().slice(0,10); const S=stagesOf(); return S.find(st=>stageSum(t,st).done < (dbP().accompanyTarget||10) && (st.due||'9999')>=today) || S.find(st=>(st.due||'9999')>=today) || S[S.length-1]; };
 const agreeAfter = t => { const c=licOf(t); const since = String(c?.provAt||'').slice(0,10); return accOf(t).filter(a=>a.agreeNext && (!since || a.date>=since)).length; };
 const provUntil = t => { const c=licOf(t); if (!c?.provAt) return ''; const d=new Date(c.provAt); d.setDate(d.getDate()+(dbP().provDays||60)); return ymd(d); };
 function provLack(t){ const P=dbP(), m=lastMain(t), L=[];
@@ -3404,6 +3444,7 @@ function dbAlerts(){
     const od=overdueTasks(t); if (od.length) out.push({ t, lv:'amber', msg:`課題の期限超過 ${od.length}件（${od.slice(0,2).map(x=>x.title).join('、')}${od.length>2?'ほか':''}）`, who:'担当者' });
     const left=daysTo(P.testDate), need=reqCount()-reached(t);
     if (left>=0 && need>0 && left<=14) out.push({ t, lv:left<=7?'red':'amber', msg:`テストまで${left}日、LEVEL${P.requiredLevel}未到達の必須項目が${need}件`, who:'石野（総合）' });
+    { const st=curStage(t), S=stageSum(t,st); if (S.late.length) out.push({ t, lv:S.late.length>=2?'red':'amber', msg:`商談同席（${st.ph}）の予定超過 ${S.late.length}回（${S.late.map(x=>x.n+'回目').join('・')}）`, who:P.leaders.skill }); }
     const acc=accOf(t).length; if (left>=0 && acc<P.accompanyTarget && left<=14) out.push({ t, lv:'amber', msg:`商談同行 ${acc}/${P.accompanyTarget}回（テストまで${left}日）`, who:'同行指導者' });
     if (licOf(t)?.status==='仮免許'){ const u=provUntil(t), d=u?daysTo(u):99; if (d<=14) out.push({ t, lv:d<=0?'red':'amber', msg:`仮免許の期限まで${d}日（本免許まで：${fullLack(t).join('／')||'条件クリア'}）`, who:P.leaders.skill }); }
     const gap=dbItems().filter(i=>{ const v=lvOf(t,i.id); return v.self && v.leader && Math.abs(v.self-v.leader)>=2; }); if (gap.length) out.push({ t, lv:'amber', msg:`本人評価と指導者評価が2段階以上ずれている項目 ${gap.length}件`, who:'該当リーダー' });
@@ -3498,18 +3539,40 @@ function dbItemsView(t){
     if (await dbSave(c=>{ c.levels[t] ||= {}; const v=c.levels[t][id] ||= {}; v.note=n; v.leaderAt=new Date().toISOString(); v.leaderBy=ME.name; }, `${t}｜指導メモ更新`, '保存しました')) dbItemsView(t);
   };
 }
+function planTable(t){
+  const P=dbP(), cs=curStage(t), N=P.accompanyTarget||10, ob=P.observeTarget||3, lead=isLead();
+  const ST={ done:['green','実施済み'], late:['red','未実施（予定超過）'], soon:['amber','今週〜来週'], plan:['','予定'] };
+  return `<div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">商談同席の育成計画表</h2><button class="btn sm" id="pCw">Chatwork用にコピー</button></div>
+    <p class="small muted">見学＝本人が取ったアポで先輩（大河原・石野・社長）が提案し、本人が同席。伴走＝本人が提案し、${esc(P.leaders.skill)}さんが同席。下の「記録する」から入力すると、実施済みになります。</p>
+    ${stagesOf().map(st=>{ const S=stageSum(t,st), open=st===cs;
+      return `<details class="db-stage" ${open?'open':''}><summary><b>目的：${esc(st.goal)}</b>　<span class="tag ${S.done>=N?'green':S.late.length?'red':''}">${S.done}/${N}回</span>
+        <span class="small muted">見学${S.obs}/${ob}・伴走${S.esc}/${N-ob}　期限 ${esc(md(st.due))}　社長テスト ${esc(md(st.test))}（再テスト ${esc(md(st.retest))}）${S.late.length?`　<b style="color:var(--red)">予定超過 ${S.late.length}回</b>`:''}</span></summary>
+        <p class="small muted" style="margin:6px 0">条件：同席${N}回（見学${ob}回・伴走${N-ob}回）を終え、丸林社長テストに合格すること。次のフェーズへの合意：${S.agree}件</p>
+        <table class="db-tbl"><tr><th>回</th><th>区分</th><th>実施予定</th><th>提案者</th><th>同席者</th><th>状況</th><th>商談日</th><th>お客様</th><th>次の合意</th><th>次の一手</th><th></th></tr>
+        ${S.L.map(x=>{ const r=x.rec, [c,l]=ST[x.state];
+          return `<tr><td class="num">${x.n}</td><td>${esc(x.kind)}</td><td>${esc(x.plan||'-')}</td><td>${esc(x.proposer||'-')}</td><td>${esc(x.partner||'-')}</td><td><span class="tag ${c}">${l}</span></td>
+            <td>${r?esc(md(r.date)):''}</td><td>${r?esc(r.deal||''):''}</td><td>${r?esc(r.nextAgree||(r.agreeNext?'取れた':'')):''}</td><td>${r?esc(r.nextStep||''):''}</td>
+            <td style="white-space:nowrap">${r?'':`<button class="btn sm primary" data-prec="${x.key}">記録する</button>`}${lead?` <button class="btn sm" data-pedit="${x.key}">予定を変更</button>`:''}</td></tr>`; }).join('')}</table></details>`; }).join('')}
+  </div>`;
+}
+function planCw(t){ const P=dbP(), st=curStage(t), S=stageSum(t,st), N=P.accompanyTarget||10;
+  return `[info][title]【商談同席の育成計画】${t}（${st.goal}）[/title]■期限：${md(st.due)}　社長テスト：${md(st.test)}（再テスト ${md(st.retest)}）\n■進捗：${S.done}/${N}回（見学${S.obs}/${P.observeTarget||3}・伴走${S.esc}/${N-(P.observeTarget||3)}）　次の合意 ${S.agree}件\n[hr]${S.L.map(x=>`${x.n}. ${x.kind}　${x.plan||'-'}　${x.rec?`【実施済み】${md(x.rec.date)} ${x.rec.deal||''}（次の合意：${x.rec.nextAgree||(x.rec.agreeNext?'取れた':'-')}）`:x.state==='late'?'【未実施・予定超過】':'予定'}`).join('\n')}\n[/info]`; }
 function dbAcc(t){
   const P=dbP(), L=accOf(t), n=L.length;
-  $('#dbBody').innerHTML = `<div class="panel"><div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="small muted">商談実践育成</div><div class="db-big num">${n} / ${P.accompanyTotal}</div></div><span class="muted">${Math.round(n/P.accompanyTotal*100)}%達成</span></div>
+  const open=stagesOf().flatMap(st=>slotsOf(t,st).filter(x=>!x.rec).map(x=>({ ...x, st })));
+  $('#dbBody').innerHTML = planTable(t) + `<div class="panel"><div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="small muted">商談実践育成</div><div class="db-big num">${n} / ${P.accompanyTotal}</div></div><span class="muted">${Math.round(n/P.accompanyTotal*100)}%達成</span></div>
     <div class="db-grid50">${Array.from({length:P.accompanyTotal},(_,i)=>`<span class="${i<n?'on':''} ${i+1===P.accompanyTarget?'goal':''}" title="${i<n?esc(L[i].date+' '+(L[i].deal||'')):''}">${i<n?'✓':i+1}</span>`).join('')}</div>
     <p class="small muted">仮免許の条件：同行${P.accompanyTarget}回（見学${P.observeTarget}回・伴走${P.accompanyTarget-P.observeTarget}回）。いま 見学${obsN(t)}回・伴走${escN(t)}回・単独${accOf(t).filter(a=>accKind(a)==='単独').length}回　PH04への合意 ${accOf(t).filter(a=>a.agreeNext).length}件</p></div>
-  <div class="panel"><h2>同行を記録する</h2>
+  <div class="panel" id="accForm"><h2>同行を記録する</h2>
     <div class="grid2" style="gap:12px">
+      <label style="grid-column:1/-1">計画表のどの回か<select id="aPlan">${open.map(x=>`<option value="${x.key}" data-ph="${x.st.ph}" data-kd="${x.kind}" data-pr="${esc(x.proposer)}">${esc(x.st.ph)} ${x.n}回目（${x.kind}・予定 ${esc(x.plan||'-')}）</option>`).join('')}<option value="">計画外（単独など）</option></select></label>
       <label>同行日<input type="date" id="aDate" value="${new Date().toISOString().slice(0,10)}"></label>
       <label>案件名（顧客名）<input type="text" id="aDeal"></label>
       <label>HubSpot 案件ID（任意）<input type="text" id="aHs" placeholder="顧客情報の重複入力を避けるため、IDで紐づけ"></label>
       <label>商談フェーズ<select id="aPh">${DB_PHASES.map(x=>`<option>${x}</option>`).join('')}</select></label>
       <label>区分<select id="aKd"><option ${shadowN(t)<P.observeTarget?'selected':''}>見学</option><option ${shadowN(t)>=P.observeTarget&&licOf(t)?.status!=='仮免許'?'selected':''}>伴走</option><option ${licOf(t)?.status==='仮免許'?'selected':''}>単独（仮免許）</option></select></label>
+      <label>提案者<input type="text" id="aPr" value="${esc(open[0]?.proposer||t)}"></label>
+      <label>次の合意<select id="aNx"><option>取れた</option><option>取れなかった</option><option>保留</option></select></label>
       <label>本人の担当範囲<select id="aSc">${SCOPES.map(x=>`<option>${x}</option>`).join('')}</select></label>
       <label>今回の目的<input type="text" id="aPu" placeholder="例：現地調査への合意"></label>
       <label>指導者<select id="aLd">${[...new Set([...Object.values(P.leaders),...MEMBERS])].filter(Boolean).map(x=>`<option ${x===ME.name?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
@@ -3517,19 +3580,31 @@ function dbAcc(t){
       <label>結果<select id="aRs">${RESULTS.map(x=>`<option>${x}</option>`).join('')}</select></label>
     </div>
     <label style="display:block;margin-top:10px">指導者コメント（できたこと／次回やること）<textarea id="aCm" rows="3" placeholder="例：無料診断の説明はできたが、顧客の反応確認が不足。次回は納得点と懸念点を確認する。"></textarea></label>
-    <label class="small" style="display:block;margin-top:10px"><input type="checkbox" id="aAg"> 次のフェーズ（PH04 本提案など）への合意が取れた</label>
+    <label style="display:block;margin-top:10px">お客様の発言（印象に残った言葉・懸念）<textarea id="aSay" rows="2"></textarea></label>
+    <label style="display:block;margin-top:10px">次の一手（誰が・何を・いつまでに）<input type="text" id="aNs" placeholder="例：1/20までに決裁者同席の本提案日程を確定（村田）"></label>
     <label style="display:block;margin-top:10px">本人の振り返り<textarea id="aRf" rows="2"></textarea></label>
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" id="aSave">同行を記録</button></div></div>
   <div class="panel"><h2>同行記録</h2>${L.length?L.slice().reverse().map((a,i)=>`<div class="db-acc"><div class="row" style="justify-content:space-between"><b>#${L.length-i}　${esc(a.date)}　${esc(a.deal||'-')}</b> <span class="tag">${esc(accKind(a))}</span>${a.agreeNext?' <span class="tag green">次の合意</span>':''}<span>${lvTag(+a.level)} <span class="tag">${esc(a.result||'')}</span></span></div>
       <div class="small muted">${esc(a.phase)}／${esc(a.scope)}／目的：${esc(a.purpose||'-')}／指導者：${esc(a.leader||'-')}${a.hubspot?`／HubSpot ${esc(a.hubspot)}`:''}</div>
+      ${a.planKey?`<div class="small muted">計画：${esc(a.planKey.replace('-',' '))}回目／提案者：${esc(a.proposer||'-')}／次の合意：${esc(a.nextAgree||'-')}${a.nextStep?`／次の一手：${esc(a.nextStep)}`:''}</div>`:''}${a.said?`<div class="small">お客様の発言：${esc(a.said)}</div>`:''}
       ${a.comment?`<div class="fix q" style="margin:6px 0 0"><b>指導者コメント</b>${esc(a.comment)}</div>`:''}${a.reflect?`<div class="fix r" style="margin:6px 0 0"><b>本人の振り返り</b>${esc(a.reflect)}</div>`:''}
       ${isLead()?`<div style="text-align:right"><button class="btn sm" data-adel="${a.id}">削除</button></div>`:''}</div>`).join(''):'<p class="muted">まだ記録がありません</p>'}</div>`;
   $('#aSave').onclick = async () => {
-    const rec={ id:'a'+Date.now(), trainee:t, date:$('#aDate').value, deal:$('#aDeal').value.trim(), hubspot:$('#aHs').value.trim(), phase:$('#aPh').value, kind:$('#aKd').value.replace('（仮免許）',''), agreeNext:$('#aAg').checked, scope:$('#aSc').value, purpose:$('#aPu').value.trim(), leader:$('#aLd').value, level:+$('#aLv').value, result:$('#aRs').value, comment:$('#aCm').value.trim(), reflect:$('#aRf').value.trim(), by:ME.name, savedAt:new Date().toISOString() };
+    const rec={ id:'a'+Date.now(), trainee:t, date:$('#aDate').value, deal:$('#aDeal').value.trim(), hubspot:$('#aHs').value.trim(), phase:$('#aPh').value, kind:$('#aKd').value.replace('（仮免許）',''), planKey:$('#aPlan').value, proposer:$('#aPr').value.trim(), nextAgree:$('#aNx').value, agreeNext:$('#aNx').value==='取れた', said:$('#aSay').value.trim(), nextStep:$('#aNs').value.trim(), scope:$('#aSc').value, purpose:$('#aPu').value.trim(), leader:$('#aLd').value, level:+$('#aLv').value, result:$('#aRs').value, comment:$('#aCm').value.trim(), reflect:$('#aRf').value.trim(), by:ME.name, savedAt:new Date().toISOString() };
     if (!rec.date || !rec.deal) return toast('同行日と案件名を入れてください');
     if (await dbSave(c=>c.accompany.push(rec), `${t}｜同行記録 ${rec.date} ${rec.deal}`, '同行を記録しました')) dbAcc(t);
   };
-  $('#dbBody').onclick = async e => { const b=e.target.closest('[data-adel]'); if(!b) return; if(!confirm('この同行記録を削除します。元に戻せません。よろしいですか？')) return;
+  const syncPlan = () => { const o=$('#aPlan').selectedOptions[0]; if (!o || !o.value) return; const ph=o.dataset.ph;
+    const po=[...$('#aPh').options].find(x=>x.value.startsWith(ph)); if (po) $('#aPh').value=po.value; $('#aKd').value=o.dataset.kd; $('#aPr').value=o.dataset.pr||''; };
+  $('#aPlan').onchange = syncPlan; syncPlan();
+  $('#pCw').onclick = () => copy(planCw(t));
+  $('#dbBody').onclick = async e => {
+    const pr=e.target.closest('[data-prec]'); if (pr){ $('#aPlan').value=pr.dataset.prec; syncPlan(); $('#accForm').scrollIntoView({behavior:'smooth'}); $('#aDeal').focus(); return; }
+    const pe=e.target.closest('[data-pedit]'); if (pe){ const key=pe.dataset.pedit, st=stagesOf().find(s=>key.startsWith(s.ph+'-')), sl=slotsOf(t,st).find(x=>x.key===key);
+      const v=prompt(`${key.replace('-',' ')}回目の実施予定（例：1/12〜1/15）`, sl.plan); if (v===null) return;
+      const pr2=prompt('提案者', sl.proposer); if (pr2===null) return; const pa=prompt('同席者', sl.partner); if (pa===null) return;
+      if (await dbSave(c=>{ c.planEdits ||= {}; c.planEdits[t] ||= {}; c.planEdits[t][key]={ plan:v.trim(), proposer:pr2.trim(), partner:pa.trim() }; }, `${t}｜同席計画 ${key} の予定を変更`, '予定を変更しました')) dbAcc(t); return; }
+    const b=e.target.closest('[data-adel]'); if(!b) return; if(!confirm('この同行記録を削除します。元に戻せません。よろしいですか？')) return;
     if (await dbSave(c=>{ c.accompany=c.accompany.filter(a=>a.id!==b.dataset.adel); }, `${t}｜同行記録を削除`, '削除しました')) dbAcc(t); };
 }
 function dbTask(t){
@@ -3611,7 +3686,7 @@ VIEWS.debutCeo = () => {
 function debutWeekly(){
   const P=dbP(), al=dbAlerts(), ls=leaderStats(), wk=weekRange(0)[0].toISOString().slice(0,10);
   const accW=DB.accompany.filter(a=>a.date>=wk), exW=DB.exams.filter(x=>x.date>=wk);
-  return `[info][title]【FS DEBUT 週次報告】${P.name}（テスト ${P.testDate.replace(/-/g,'/')}／あと${daysTo(P.testDate)}日）[/title]■対象者別の進捗\n${P.trainees.map(t=>`・${t}：総合${totalPct(t)}%（${AREAS.map(a=>a.n+areaPct(t,a.k)+'%').join('・')}）／LV${P.requiredLevel}到達 ${reached(t)}/${reqCount()}／同行 ${accOf(t).length}/${P.accompanyTarget}回／${licOf(t)?.status||'デビュー前'}`).join('\n')}\n[hr]■今週の実績\n・同行 ${accW.length}回${accW.length?'（'+accW.map(a=>a.trainee.slice(0,2)+' '+a.deal).join('、')+'）':''}\n・試験 ${exW.length}回${exW.length?'（'+exW.map(x=>`${x.trainee.slice(0,2)} ${x.kind} ${examPass(x)&&!examNG(x).length?'本免許の基準':examProv(x)?'仮免許の基準':'基準未達'}`).join('、')+'）':''}\n[hr]■育成リーダーの実行状況\n${ls.map(x=>`・${x.a.n}（${x.name||'-'}）：評価入力 ${x.rate}%／最終指導 ${x.recent?md(x.recent.slice(0,10)):'記録なし'}`).join('\n')}\n[hr]■止まっている育成\n${al.length?al.map(a=>`・【${a.lv==='red'?'要対応':'注意'}】${a.t}：${a.msg} → ${a.who}`).join('\n'):'・なし'}\n[/info]`;
+  return `[info][title]【FS DEBUT 週次報告】${P.name}（テスト ${P.testDate.replace(/-/g,'/')}／あと${daysTo(P.testDate)}日）[/title]■対象者別の進捗\n${P.trainees.map(t=>`・${t}：総合${totalPct(t)}%（${AREAS.map(a=>a.n+areaPct(t,a.k)+'%').join('・')}）／LV${P.requiredLevel}到達 ${reached(t)}/${reqCount()}／同席 ${(()=>{ const st=curStage(t), S=stageSum(t,st); return `${st.ph} ${S.done}/${P.accompanyTarget}回（見学${S.obs}・伴走${S.esc}${S.late.length?`・予定超過${S.late.length}`:''}）`; })()}／${licOf(t)?.status||'デビュー前'}`).join('\n')}\n[hr]■今週の実績\n・同行 ${accW.length}回${accW.length?'（'+accW.map(a=>a.trainee.slice(0,2)+' '+a.deal).join('、')+'）':''}\n・試験 ${exW.length}回${exW.length?'（'+exW.map(x=>`${x.trainee.slice(0,2)} ${x.kind} ${examPass(x)&&!examNG(x).length?'本免許の基準':examProv(x)?'仮免許の基準':'基準未達'}`).join('、')+'）':''}\n[hr]■育成リーダーの実行状況\n${ls.map(x=>`・${x.a.n}（${x.name||'-'}）：評価入力 ${x.rate}%／最終指導 ${x.recent?md(x.recent.slice(0,10)):'記録なし'}`).join('\n')}\n[hr]■止まっている育成\n${al.length?al.map(a=>`・【${a.lv==='red'?'要対応':'注意'}】${a.t}：${a.msg} → ${a.who}`).join('\n'):'・なし'}\n[/info]`;
 }
 
 /* ============ ③ FS DEBUT 育成プログラム設定 ============ */
@@ -3635,6 +3710,11 @@ VIEWS.debutSet = () => {
     <label>停滞アラート（営業日）<input type="number" id="sSD" min="1" value="${P.staleDays}"></label>
     <label>ロープレ連続不合格アラート（回）<input type="number" id="sRF" min="1" value="${P.rpFailAlert}"></label>
   </div>${can?`<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" id="sSave">基本設定を保存</button></div>`:''}</div>
+  <div class="panel"><h2>商談同席の育成計画（フェーズごと）</h2><p class="small muted">実施予定は、1回目から10回目まで「、」で区切って入れます（例：1/4〜1/8）。対象者ごとの変更は、育成状況の【同行】の「予定を変更」から行えます。</p>
+    ${stagesOf().map((st,i)=>`<div class="grid3" style="gap:10px;margin-top:10px"><label>フェーズ<input type="text" id="gPh${i}" value="${esc(st.ph)}"></label><label style="grid-column:span 2">目的<input type="text" id="gGo${i}" value="${esc(st.goal)}"></label>
+      <label>開始日<input type="date" id="gSt${i}" value="${esc(st.start||'')}"></label><label>期限<input type="date" id="gDu${i}" value="${esc(st.due||'')}"></label><label>社長テスト<input type="date" id="gTe${i}" value="${esc(st.test||'')}"></label>
+      <label>再テスト<input type="date" id="gRe${i}" value="${esc(st.retest||'')}"></label><label style="grid-column:span 2">実施予定（1〜10回目）<input type="text" id="gPl${i}" value="${esc((st.plans||[]).join('、'))}"></label></div>`).join('<hr style="border:0;border-top:1px solid #EEF2F6;margin:14px 0 4px">')}
+    ${can?`<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="gAdd">フェーズを追加</button><button class="btn primary" id="gSave">同席計画を保存</button></div>`:''}</div>
   <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">育成項目（${P.items.length}項目）</h2>${can?'<button class="btn sm" id="iAdd">項目を追加</button>':''}</div>
     ${AREAS.map(a=>`<h3 style="margin-top:14px">${a.n}</h3>${dbItems(a.k).map(i=>`<div class="db-item"><div class="nm">${esc(i.name)}${i.src?`<span class="small muted">　${esc(i.src)}</span>`:''}</div><label class="small"><input type="checkbox" data-req="${i.id}" ${i.required?'checked':''} ${can?'':'disabled'}> 必須</label><label class="small"><input type="checkbox" data-iq="${i.id}" ${quizOn(i)?'checked':''} ${can?'':'disabled'}> 確認問題</label><label class="small"><input type="checkbox" data-irp="${i.id}" ${rpOn(i)?'checked':''} ${can?'':'disabled'}> ロープレ</label>${can?`<button class="btn sm" data-ilink="${i.id}">教材リンク（${linksOf(i).length}）</button><button class="btn sm" data-iedit="${i.id}">編集</button><button class="btn sm" data-idel="${i.id}">削除</button>`:''}</div>`).join('')}`).join('')}</div>
   <div class="panel"><h2>確認問題の教材（AIはこの文章だけから出題します）</h2><p class="small muted">初期値はReFort実践勉強会（12/21改訂版）・リパワリング資料（現地工事）・公式実績数値・第19期経営計画書の営業方針の要約です。資料が新しくなったら書き換えてください。</p>
@@ -3660,6 +3740,13 @@ VIEWS.debutSet = () => {
       AREAS.forEach(a=>c.program.leaders[a.k]=$('#sL_'+a.k).value); }, '基本設定を変更', '保存しました');
     go('debutSet');
   };
+  const readStages = () => stagesOf().map((st,i)=>({ ph:$('#gPh'+i).value.trim(), goal:$('#gGo'+i).value.trim(), start:$('#gSt'+i).value, due:$('#gDu'+i).value, test:$('#gTe'+i).value, retest:$('#gRe'+i).value,
+    plans:$('#gPl'+i).value.split(/[、,，]/).map(x=>x.trim()) }));
+  $('#gSave').onclick = async () => { const S=readStages(); if (S.some(x=>!x.ph||!x.due)) return toast('フェーズと期限を入れてください');
+    if (await dbSave(c=>{ c.program.stages=S; }, '同席計画を変更', '保存しました')) go('debutSet'); };
+  $('#gAdd').onclick = async () => { const S=readStages(), last=S[S.length-1]||{}; const n=(+String(last.ph||'PH04').replace(/\D/g,'')||4)+1;
+    S.push({ ph:'PH0'+n, goal:`PH0${n}提案が一人でできる`, start:'', due:'', test:'', retest:'', plans:[] });
+    if (await dbSave(c=>{ c.program.stages=S; }, `同席計画にPH0${n}を追加`, '追加しました。期限と予定を入れてください')) go('debutSet'); };
   $('#kAdd').onclick = async () => { const title=$('#kTitle').value.trim(); if(!title) return toast('課題を入れてください');
     const x={ id:'k'+Date.now(), date:$('#kDate').value, due:$('#kDue').value||$('#kDate').value, area:$('#kArea').value, title, owner:$('#kOwner').value, trainee:$('#kTr').value, memo:$('#kMemo').value.trim() };
     if (await dbSave(c=>c.program.tasks.push(x), `課題を追加：${title}`, '追加しました')) go('debutSet'); };
