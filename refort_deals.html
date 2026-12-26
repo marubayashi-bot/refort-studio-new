@@ -235,7 +235,7 @@ table.grid .lnk:hover{color:var(--gold);text-decoration:underline}
 .ws-head .sel{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .ws-head select,.ws-head input.txt{padding:7px 10px;border:1px solid var(--line2);border-radius:7px;background:#fff}
 .ws-grid{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:16px;align-items:start}
-@media(max-width:980px){.ws-grid{grid-template-columns:1fr}}
+@media(max-width:980px){.ws-grid{grid-template-columns:minmax(0,1fr)}}
 
 /* input form */
 .form-card{padding:0;overflow:hidden}
@@ -392,6 +392,30 @@ table.sim tr.tot td{border-top:2px solid var(--navy2);font-weight:800;background
 table.sim td.col-tot{background:var(--surface2);font-weight:700;border-left:1px solid var(--line)}
 .neg{color:var(--stop)}
 
+/* 条件調整パネル（出力抑制・融資） */
+.adj{padding:14px 16px;margin-bottom:14px}
+.adj-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px 28px}
+.adj-g.one{max-width:560px}
+.adj section{min-width:0}
+.adj-sw{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;color:var(--navy);cursor:pointer;min-height:32px;margin-bottom:4px}
+.adj-sw input{width:19px;height:19px;accent-color:var(--navy);flex:none}
+.adj-r{display:grid;grid-template-columns:118px minmax(0,1fr) 128px;align-items:center;gap:10px;min-height:38px}
+.adj-r>label{font-size:12px;font-weight:600;color:var(--ink);line-height:1.35}
+.adj-r input[type=range]{width:100%;accent-color:var(--gold);height:28px}
+.adj-n{display:flex;align-items:center;gap:5px}
+.adj-n input{width:100%;min-width:0;text-align:right;font:inherit;font-size:13.5px;font-weight:700;padding:6px 8px;border:1px solid var(--line2);border-radius:7px;background:#fff;color:var(--navy)}
+.adj-n i{font-style:normal;font-size:11px;color:var(--muted);width:32px;flex:none}
+.adj-r select,.adj-r .adj-b,.adj-n.w{grid-column:2/4}
+.adj-r select{font:inherit;font-size:13px;padding:7px 8px;border:1px solid var(--line2);border-radius:7px;background:#fff;min-width:0}
+.adj-b{display:flex;gap:6px;flex-wrap:wrap}
+.adj-b button{padding:6px 11px;border:1px solid var(--line2);border-radius:7px;font-size:12px;font-weight:700;color:var(--navy2);background:#fff}
+.adj-b button:hover{background:var(--gold-soft);border-color:var(--gold)}
+.adj section.off .adj-r{opacity:.55}
+.adj p{font-size:11.5px;line-height:1.6;color:var(--muted);margin:6px 0 0}
+.adj p b{color:var(--navy2)}
+.adj input:focus-visible,.adj select:focus-visible,.adj button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.adj-w{font-size:12px;line-height:1.7;color:#8a5a08;background:var(--warn-bg);border-radius:8px;padding:9px 13px;margin:-4px 0 14px}
+@media (max-width:480px){.adj-r{grid-template-columns:92px minmax(0,1fr) 112px;gap:8px}}
 .note{font-size:11px;color:var(--muted);line-height:1.6;margin-top:12px;padding:11px 14px;
   background:var(--surface2);border:1px solid var(--line);border-radius:8px}
 .note b{color:var(--navy2)}
@@ -1772,7 +1796,8 @@ function blankInputs(){return{
   insExist:0, insRF:0, mainExist:0, mainRF:0,
   secCostEx:'', secSaleEx:'', goodwillPct:50,
   rate:0, landPrice:0, brokerEx:0, pcsReplaceCost:0, pcsReplaceApply:'適用外',
-  useLoan:'しない', loanYears:10, down:0,
+  useLoan:'しない', loanYears:10, down:0, loanMethod:'元利均等（年払い）', loanGrace:0,
+  curtOn:'反映しない', curtRate:0, curtRatePost:'', genLoss:0,
   rfRetireApply:'適応', rfRetirePct:100, rfRetireYear:1, rfDepYears:17, goodwillYears:5,
   skrfRetirePct:100, skrfRetireYear:2, owner:'',
   quoteItems:[], monGen:[], monSolar:[], quoteNote:'', workNote:'', sitePhoto:'', riskOpt:null,
@@ -1981,7 +2006,7 @@ function judge(I){
   const d=derive(I);
   const util = (n(I.acExisting)>0)? d.gen/(n(I.acExisting)*8760) : null;
   const cost = n(I.landRent)+n(I.elec)+n(I.hoan)+n(I.propTaxAmt)+n(I.insExist)+n(I.mainExist)+d.removal;
-  const rev = d.gen*d.fit;
+  const rev = d.gen*d.fit*lossAt(I,1,d.residual);
   const ncf = rev-cost;
   const surfaceY = d.secEx>0? rev/d.secEx : null;
   const holdY = d.secEx>0? ncf/d.secEx : null;
@@ -2014,10 +2039,62 @@ function judge(I){
 const ZERO20=()=>new Array(20).fill(0);
 
 // shared per-year helpers
-function genSeries(base,deg,residual,sotsuApply){
+/* 第5引数 I（案件の入力値）を渡すと、出力抑制・その他ロスを差し引いた「売電できる量」になる */
+function genSeries(base,deg,residual,sotsuApply,I){
   const a=ZERO20();
   for(let t=1;t<=20;t++){ const act=(t<=residual)||(sotsuApply==='適応');
-    a[t-1]=act? base*Math.pow(1-deg,t-1):0; } return a;
+    a[t-1]=act? base*Math.pow(1-deg,t-1)*lossAt(I,t,residual):0; } return a;
+}
+/* ---- 出力抑制・その他ロス（2026.12.25）----
+   売電量 ＝ 発電量 ×（1−出力抑制率）×（1−その他ロス率）。「反映しない」のときは必ず 1（従来と同じ計算） */
+function lossInfo(I){
+  if(!I||I.curtOn!=='反映する') return {on:false,fit:0,post:0,etc:0};
+  const c=v=>Math.min(Math.max(n(v),0),100)/100;
+  const fit=c(I.curtRate), blank=(I.curtRatePost===''||I.curtRatePost==null);
+  const post=blank? fit : c(I.curtRatePost), etc=c(I.genLoss);
+  return {on:(fit>0||post>0||etc>0),fit,post,etc};
+}
+function lossAt(I,t,residual){ const L=lossInfo(I); if(!L.on) return 1;
+  return (1-(t<=residual?L.fit:L.post))*(1-L.etc); }
+/* ---- 融資（2026.12.25）----
+   年払いの元利均等は従来の①セカンダリーと同じ式（Excelの PMT と一致）。毎月払いは月利（年利÷12）で計算して年ごとに合計する */
+const LOAN_METHODS=['元利均等（年払い）','元利均等（毎月払い）','元金均等（毎月払い）'];
+function loanCalc(I,total,landOut){
+  const use=I.useLoan==='使用する', down=Math.min(Math.max(n(I.down),0),total);
+  const pv=use? total-down : 0, years=Math.min(Math.max(Math.round(n(I.loanYears)),0),50);
+  const grace=Math.min(Math.max(Math.round(n(I.loanGrace)),0),Math.max(years-1,0));
+  const r=Math.max(n(I.rate),0)/100, method=LOAN_METHODS.includes(I.loanMethod)?I.loanMethod:LOAN_METHODS[0];
+  const intr=ZERO20(), prin=ZERO20(), pay=ZERO20(), bal=ZERO20();
+  let b=pv, totalInt=0;
+  if(use&&pv>0&&years>0){
+    const m=years-grace;
+    const annual=(method===LOAN_METHODS[0])? -pmt(r,m,pv) : 0;
+    const monthly=(method===LOAN_METHODS[1])? -pmt(r/12,m*12,pv) : 0;
+    for(let t=1;t<=years;t++){
+      let i=0,p=0;
+      if(method===LOAN_METHODS[0]){ i=b*r; p=(t<=grace)?0:annual-i; b-=p; }
+      else for(let k=0;k<12;k++){ const im=b*r/12, pm=(t<=grace)?0:(method===LOAN_METHODS[1]? monthly-im : pv/(m*12)); i+=im; p+=pm; b-=pm; }
+      if(Math.abs(b)<1) b=0;
+      totalInt+=i;
+      if(t<=20){ pay[t-1]=Math.round(i+p); intr[t-1]=Math.round(i); prin[t-1]=pay[t-1]-intr[t-1]; bal[t-1]=Math.round(b); }
+    }
+  }
+  return {use,pv,down,equity:total-pv+(landOut||0),years,grace,rate:n(I.rate),method,intr,prin,pay,bal,totalInt:Math.round(totalInt)};
+}
+/* 返済後CF・自己資金IRR・DSCR（営業CF÷年間返済額）。rows に行を追加して指標を返す */
+function loanApply(rows,L,residual){
+  const cf=rows.営業CF, after=cf.map((v,i)=>v-L.pay[i]);
+  let c=-L.equity; const cum=after.map(v=>c+=v);
+  rows.支払利息=L.intr; rows.元金返済=L.prin; rows.ローン返済=L.pay; rows.返済後CF=after; rows.返済後累積=cum; rows.借入残高=L.bal;
+  const ds=cf.map((v,i)=>L.pay[i]>0? v/L.pay[i] : null).filter(v=>v!=null);
+  let eqPay=null; for(let i=0;i<20;i++){ if(cum[i]>=0){ const prev=i?cum[i-1]:-L.equity; eqPay=after[i]>0? i+(-prev)/after[i] : i+1; break; } }
+  const N=Math.min(residual,20);
+  return Object.assign(L,{after,maxPay:Math.max(...L.pay),
+    eqIRR:(L.use&&L.equity>0)? irr([-L.equity].concat(after)) : null,
+    eqPay:L.equity>0?eqPay:null,
+    dscrMin:ds.length?Math.min(...ds):null, dscrAvg:ds.length?avg(ds):null,
+    fitAvgAfter:avg(after.slice(0,N)), cf20After:after.reduce((a,b)=>a+b,0),
+    minusYears:after.map((v,i)=>v<0?i+1:0).filter(Boolean)});
 }
 function priceSeries(fit,sotsu,residual,sotsuApply,frac){
   const a=ZERO20(), post=(sotsuApply==='適応'? sotsu*1.1:0);
@@ -2030,14 +2107,14 @@ function priceSeries(fit,sotsu,residual,sotsuApply,frac){
 /* ---- Model ① セカンダリー（既存運用） ---- */
 function simSecondary(I){
   const d=derive(I);
-  const gen=genSeries(d.gen,n(I.degExist),d.residual,I.sotsuApply);
+  const gen=genSeries(d.gen,n(I.degExist),d.residual,I.sotsuApply,I);
   const pr=priceSeries(d.fit,n(I.sotsuFit),d.residual,I.sotsuApply,d.fitFrac);
   const rows={売電量:ZERO20(),売電収入:ZERO20(),地代:ZERO20(),電気代:ZERO20(),保険料:ZERO20(),
     メンテ費:ZERO20(),保安協会費:ZERO20(),償却資産税:ZERO20(),撤去費積立:ZERO20(),PCS交換:ZERO20(),
     コスト合計:ZERO20(),減価償却:ZERO20(),
     営業権償却:ZERO20(),経常利益:ZERO20(),営業CF:ZERO20(),ローン返済:ZERO20(),返済後CF:ZERO20()};
-  const useLoan=I.useLoan==='使用する';
-  const loanPV=d.saleIn-n(I.down);
+  const landOut=I.landType==='所有'?n(I.landPrice):0;
+  const L=loanCalc(I,d.saleIn,landOut), useLoan=L.use;
   for(let t=1;t<=20;t++){
     const act=(t<=d.residual)||(I.sotsuApply==='適応');
     rows.売電量[t-1]=gen[t-1];
@@ -2054,17 +2131,15 @@ function simSecondary(I){
     rows.営業権償却[t-1]=(t<=n(I.goodwillYears))? Math.round(d.goodwillEx/n(I.goodwillYears)):0;
     rows.経常利益[t-1]=rows.売電収入[t-1]-rows.コスト合計[t-1]-rows.減価償却[t-1]-rows.営業権償却[t-1];
     rows.営業CF[t-1]=rows.経常利益[t-1]+rows.減価償却[t-1]+rows.営業権償却[t-1];
-    rows.ローン返済[t-1]=(useLoan&&t<=n(I.loanYears))? Math.round(-pmt(n(I.rate)/100,n(I.loanYears),loanPV)):0;
-    rows.返済後CF[t-1]=rows.営業CF[t-1]-rows.ローン返済[t-1];
   }
   const inv=d.saleIn;
-  const out0=-(useLoan?n(I.down):d.saleIn)-(I.landType==='所有'?n(I.landPrice):0);
-  const stream=[out0]; for(let t=1;t<=20;t++)stream.push(useLoan?rows.返済後CF[t-1]:rows.営業CF[t-1]);
-  const dealIRR=irr(stream);
+  loanApply(rows,L,d.residual);
+  /* 事業IRRは融資の有無に関係なく「投資額に対する利回り」。融資後の利回りは loan.eqIRR（自己資金IRR）に分ける（②と同じ基準） */
+  const dealIRR=irr([-(d.saleIn+landOut)].concat(rows.営業CF));
   const avgRev=rows.売電収入.reduce((a,b)=>a+b,0)/20;
   const fitAvgCF=avg(rows.営業CF.slice(0,Math.min(d.residual,20))||[0]);
   const sum=k=>rows[k].reduce((a,b)=>a+b,0);
-  return {d,rows,useLoan,inv,dealIRR,avgRev,fitAvgCF,
+  return {d,rows,useLoan,loan:L,inv,dealIRR,avgRev,fitAvgCF,
     surfaceY: inv>0?rows.売電収入[0]/inv:null,
     holdY: inv>0?rows.営業CF[0]/inv:null,
     payback: fitAvgCF>0? inv/fitAvgCF:null,
@@ -2075,7 +2150,7 @@ function avg(a){ if(!a||!a.length)return 0; return a.reduce((x,y)=>x+y,0)/a.leng
 /* ---- Model ② セカンダリーRF（取得＋リフォート） ---- */
 function simSecondaryRF(I){
   const d=derive(I);
-  const gen=genSeries(d.rfGenAfter,n(I.degRF),d.residual,I.sotsuApply);
+  const gen=genSeries(d.rfGenAfter,n(I.degRF),d.residual,I.sotsuApply,I);
   const pr=priceSeries(d.fit,n(I.sotsuFit),d.residual,I.sotsuApply,d.fitFrac);
   const skY=n(I.skrfRetireYear), depYears=n(I.rfDepYears), gwYears=n(I.goodwillYears);
   const rows={売電量:ZERO20(),売電収入:ZERO20(),地代:ZERO20(),電気代:ZERO20(),保険料:ZERO20(),
@@ -2109,10 +2184,11 @@ function simSecondaryRF(I){
     rows.累積CF[t-1]=cum; stream.push(rows.営業CF[t-1]);
   }
   const dealIRR=irr(stream);
+  const L=loanApply(rows,loanCalc(I,totalInv,0),d.residual);
   const fitAvgCF=avg(rows.営業CF.slice(0,Math.min(d.residual,20)));
   const postCF = d.residual>=20? null : avg(rows.営業CF.slice(d.residual,20));
   const roi=(rows.経常利益[0]+rows.減価償却中古[0]+rows.営業権償却[0]+rows.RF減価償却[0])/(d.rfIn||1);
-  return {d,rows,totalInv,dealIRR,fitAvgCF,postCF,roi,
+  return {d,rows,useLoan:L.use,loan:L,totalInv,dealIRR,fitAvgCF,postCF,roi,
     surfaceY:totalInv>0?rows.売電収入[0]/totalInv:null,
     immediateDep:Math.round(d.rfIn*0.3),
     cf20:rows.営業CF.reduce((a,b)=>a+b,0)};
@@ -2121,8 +2197,8 @@ function simSecondaryRF(I){
 /* ---- Model ③ リフォートのみ（現オーナー投資効果） ---- */
 function simRefortOnly(I){
   const d=derive(I);
-  const before=genSeries(d.gen,n(I.degExist),d.residual,I.sotsuApply);
-  const after=genSeries(d.rfGenAfter,n(I.degRF),d.residual,I.sotsuApply);
+  const before=genSeries(d.gen,n(I.degExist),d.residual,I.sotsuApply,I);
+  const after=genSeries(d.rfGenAfter,n(I.degRF),d.residual,I.sotsuApply,I);
   const pr=priceSeries(d.fit,n(I.sotsuFit),d.residual,I.sotsuApply,d.fitFrac);
   const rows={RF前発電:ZERO20(),RF後発電:ZERO20(),発電増加:ZERO20(),売電収益増加:ZERO20(),
     除却損:ZERO20(),RF減価償却:ZERO20(),累積効果:ZERO20()};
@@ -2149,8 +2225,9 @@ function simRefortOnly(I){
   const roi=(rows.売電収益増加[0]+rows.RF減価償却[0])/(rfIn||1);
   const before20=before.reduce((a,b)=>a+b,0), after20=after.reduce((a,b)=>a+b,0);
   // current vs RF annual (yr1, incl tax)
-  const cur={rev:d.gen*d.fit*1.1, maint:n(I.mainExist), ins:n(I.insExist)};
-  const aft={rev:d.rfGenAfter*d.fit*1.1, maint:n(I.mainRF), ins:n(I.insRF)};
+  const lf1=lossAt(I,1,d.residual);
+  const cur={rev:d.gen*lf1*d.fit*1.1, maint:n(I.mainExist), ins:n(I.insExist)};
+  const aft={rev:d.rfGenAfter*lf1*d.fit*1.1, maint:n(I.mainRF), ins:n(I.insRF)};
   cur.cf=cur.rev-cur.maint-cur.ins; aft.cf=aft.rev-aft.maint-aft.ins;
   return {d,rows,rfIn,incomeTotal,netGain20,netGainFIT,roi,payback,before20,after20,
     immediateDep:Math.round(rfIn*0.3),taxCredit:Math.round(rfIn*0.07),
@@ -2160,7 +2237,7 @@ function simRefortOnly(I){
 /* ==================================================================== */
 /* expose for UI */
 window.RF = {load,saveDB,STAGES,stageOf,DD_TEMPLATE,REDFLAGS,blankInputs,derive,judge,
-  simSecondary,simSecondaryRF,simRefortOnly,
+  simSecondary,simSecondaryRF,simRefortOnly,loanCalc,lossAt,
   yen,yenM,pct,kwh,n,
   fmt:{yen,yenM,pct,kwh}};
 
@@ -3297,9 +3374,13 @@ const ACC=[
     ['__usedEx','中古物件(税抜)','auto','円'],['__goodwillEx','営業権(税抜)','auto','円'],
     ['landPrice','土地代金','num','円(非課税)'],['brokerEx','仲介手数料','num','円(税抜)'],
   ]},
-  {id:'loan',t:'⑧ 借入・PCS',open:false,fields:[
+  {id:'loan',t:'⑧ 出力抑制・融資・PCS',open:false,fields:[
+    ['curtOn','出力抑制・ロス 反映','sel',['反映しない','反映する']],
+    ['curtRate','出力抑制率（FIT期間）','num','%/年'],['curtRatePost','出力抑制率（卒FIT後・空欄は同じ率）','num','%/年'],
+    ['genLoss','その他の発電ロス','num','%/年'],
     ['useLoan','借入利用','sel',['しない','使用する']],
-    ['rate','金利','num','%'],['loanYears','借入年数','num','年'],['down','頭金','num','円'],
+    ['rate','金利','num','%'],['loanYears','借入年数','num','年'],['down','自己資金（頭金）','num','円'],
+    ['loanMethod','返済方法','sel',LOAN_METHODS],['loanGrace','据置期間（利息のみ）','num','年'],
     ['pcsReplaceCost','PCS交換費(既存維持)','num','円'],
     ['pcsReplaceApply','PCS交換費 反映','sel',['適用外','適応']],
   ]},
@@ -3529,7 +3610,7 @@ function styleStatus(s){s.classList.remove('s-ok','s-ng','s-doing');
   else if(s.value==='確認中')s.classList.add('s-doing');}
 
 /* recompute auto fields */
-function recompute(){
+function recompute(bodyOnly){
   const d=derive(I());const j=judge(I());
   const set=(k,v)=>{const e=$('#auto_'+k);if(e)e.value=v;};
   set('__residual',d.residualLabel+(d.residualNote||'')+'　【'+(d.baseLabel||'本日基準')+' '+(d.baseDateStr||'')+' 起算】');
@@ -3548,7 +3629,7 @@ function recompute(){
   set('__saleIn',yen(d.saleIn));set('__usedEx',yen(d.usedEx));set('__goodwillEx',yen(d.goodwillEx));
   set('__residLife',d.residLife+'');
   // refresh results pane live
-  renderResults();
+  if(bodyOnly) renderResBody(); else renderResults();
 }
 
 /* ----- RESULTS ----- */
@@ -3557,10 +3638,17 @@ function renderResults(){
   const sHi=siteHighCount(curDeal);
   const tabs=[['judge','一次判定'],['m1','① セカンダリー'],['m2','② セカンダリーRF'],['m3','③ リフォートのみ'],['cmp','3シナリオ比較'],['perf','発電性能診断'],['site','現調AIチェック'+(sHi?`<span class="sa-tabn">${sHi}</span>`:'')]];
   let html=`<div class="res-tabs">${tabs.map(([k,t])=>`<button data-rt="${k}" class="${resTab===k?'on':''}">${t}</button>`).join('')}</div>`;
+  const adj=['m1','m2','m3','cmp'].includes(resTab);
+  if(adj) html+=adjPanelHTML();
   html+=`<div id="resBody"></div>`;
+  const ae=document.activeElement, fk=(ae&&col.contains(ae)&&ae.dataset)? ae.dataset.ak : null;
   col.innerHTML=html;
+  if(adj){ wireAdj(); if(fk){ const e=col.querySelector('.adj input[type=number][data-ak="'+fk+'"]'); if(e) e.focus(); } }
   $$('[data-rt]').forEach(b=>b.onclick=()=>{resTab=b.dataset.rt;renderResults();});
-  const body=$('#resBody');
+  renderResBody();
+}
+function renderResBody(){
+  const body=$('#resBody'); if(!body)return;
   if(resTab==='judge')body.innerHTML=judgeHTML();
   else if(resTab==='m1')body.innerHTML=m1HTML();
   else if(resTab==='m2')body.innerHTML=m2HTML();
@@ -3596,6 +3684,88 @@ function judgeHTML(){
   簡易IRRは RATE(20年, 年間ネットCF, −仕入原価) で算出。実数値は税理士確認のうえご判断ください。</div>`;
   return h;
 }
+/* ----- 条件調整パネル（出力抑制・融資）-----
+   入力中にパネル自体は作り直さない（カーソルが飛ぶのを防ぐ）。下の結果と、左の入力欄⑧だけを更新する */
+function adjBase(){ const i=I(), d=derive(i);
+  const m2=d.saleEx>0&&d.rfEx>0&&d.rfGenAfter>0;
+  if(resTab==='m1'||!m2) return {k:'①',v:d.saleIn};
+  return {k:'②',v:simSecondaryRF(i).totalInv}; }
+function adjAutoText(){ const i=I();
+  if(i.useLoan!=='使用する') return '融資は「使わない」で計算しています';
+  const b=adjBase(), L=loanCalc(i,b.v,0);
+  return `${b.k}の投資額 ${yen(b.v)} − 自己資金 ${yen(L.down)} ＝ 借入額 <b>${yen(L.pv)}</b>（${b.v>0?Math.round(L.pv/b.v*100):0}%）`; }
+function adjPanelHTML(){
+  const i=I(), on1=i.curtOn==='反映する', on2=i.useLoan==='使用する';
+  const v=k=>i[k]==null?'':esc(i[k]);
+  const row=(k,lab,unit,o)=>`<div class="adj-r"><label for="adj_${k}">${lab}</label>
+    ${o.max?`<input type="range" data-ak="${k}" min="0" max="${o.max}" step="${o.step}" value="${n(i[k])}" aria-label="${lab}（スライダー）">`:''}
+    <span class="adj-n${o.max?'':' w'}"><input type="number" inputmode="decimal" id="adj_${k}" data-ak="${k}" min="0" step="any" value="${v(k)}" placeholder="${o.ph||''}"><i>${unit}</i></span></div>`;
+  const sw=(k,on,lab)=>`<label class="adj-sw"><input type="checkbox" data-asw="${k}" ${on?'checked':''}><span>${lab}</span></label>`;
+  return `<div class="card adj"><div class="adj-g${resTab==='m3'?' one':''}">
+    <section class="${on1?'':'off'}" data-asec="curtOn">${sw('curtOn',on1,'出力抑制を反映する')}
+      ${row('curtRate','出力抑制率','%/年',{max:30,step:0.5})}
+      ${row('curtRatePost','卒FIT後の抑制率','%/年',{ph:'同じ'})}
+      ${row('genLoss','その他のロス（影・停止など）','%/年',{max:20,step:0.5})}
+      <p>実績発電量には、過去の抑制分がすでに含まれています。<b>今後さらに減る分</b>だけを入れてください。この案件の①②③と提案書すべてに反映します。</p></section>
+    ${resTab==='m3'?'':`<section class="${on2?'':'off'}" data-asec="useLoan">${sw('useLoan',on2,'融資を使う')}
+      ${row('rate','金利（年）','%',{max:5,step:0.05})}
+      ${row('loanYears','返済年数','年',{max:20,step:1})}
+      ${row('loanGrace','据置期間（利息のみ）','年',{})}
+      ${row('down','自己資金','円',{})}
+      <div class="adj-r"><label>借入割合</label><div class="adj-b">${[100,90,80,70,50].map(p=>`<button type="button" data-altv="${p}">${p}%</button>`).join('')}</div></div>
+      <div class="adj-r"><label for="adj_loanMethod">返済方法</label><select id="adj_loanMethod" data-ak="loanMethod">${LOAN_METHODS.map(m=>`<option ${i.loanMethod===m?'selected':''}>${m}</option>`).join('')}</select></div>
+      <p id="adjAuto">${adjAutoText()}</p></section>`}
+  </div></div>`;
+}
+function wireAdj(){
+  const root=$('#resCol .adj'); if(!root)return;
+  const all=s=>Array.from(root.querySelectorAll(s));
+  const after=()=>{ markDirty(); refreshFormValues(); recompute(true); const a=$('#adjAuto'); if(a)a.innerHTML=adjAutoText(); };
+  const setSw=(k,on)=>{ I()[k]= k==='curtOn'? (on?'反映する':'反映しない') : (on?'使用する':'しない');
+    const c=root.querySelector('[data-asw="'+k+'"]'); if(c)c.checked=on;
+    const s=root.querySelector('[data-asec="'+k+'"]'); if(s)s.classList.toggle('off',!on); };
+  all('[data-asw]').forEach(c=>c.onchange=()=>{ setSw(c.dataset.asw,c.checked); after(); });
+  all('[data-ak]').forEach(e=>{ const ev=e.tagName==='SELECT'?'change':'input';
+    e.addEventListener(ev,()=>{ const k=e.dataset.ak; I()[k]=e.value;
+      all('[data-ak="'+k+'"]').forEach(x=>{ if(x!==e) x.value=(x.type==='range'?n(e.value):e.value); });
+      setSw(e.closest('[data-asec]').dataset.asec,true);      /* 数字を動かしたら自動で「反映」にする */
+      after(); }); });
+  all('[data-altv]').forEach(b=>b.onclick=()=>{ setSw('useLoan',true);
+    const v=Math.round(adjBase().v*(100-(+b.dataset.altv))/100); I().down=v;
+    const e=root.querySelector('[data-ak="down"]'); if(e)e.value=v; after(); });
+}
+/* 出力抑制の「反映前 → 反映後」 */
+function lossCmpHTML(items){
+  if(!lossInfo(I()).on) return '';
+  return `<div class="sec-title">出力抑制・ロスの影響（反映前 → 反映後）</div>
+  <div class="table-scroll"><table class="sim"><thead><tr><th class="lbl">項目</th><th>反映前</th><th>反映後</th><th class="col-tot">差</th></tr></thead><tbody>
+  ${items.map(([l,a,b,f,df])=>`<tr><td class="lbl">${l}</td><td class="num">${a==null?'—':f(a)}</td><td class="num">${b==null?'—':f(b)}</td><td class="num col-tot">${(a==null||b==null)?'—':(b-a>0?'+':'')+(df||f)(b-a)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+const noLoss=()=>Object.assign({},I(),{curtOn:'反映しない'});
+const fY=v=>v.toFixed(1)+'年', fPt=v=>(v*100).toFixed(1)+'pt';
+/* 融資の指標と注意 */
+function loanHTML(s){
+  const L=s.loan; if(!L||!L.use) return '';
+  const w=[], d=s.d;
+  if(!(L.pv>0)) w.push('自己資金が投資額以上のため、借入額が0円です。');
+  if(L.pv>0&&L.years<1) w.push('返済年数が未入力のため、返済額を計算していません。');
+  if(L.pv>0&&!(L.rate>0)) w.push('金利が0%のままです。');
+  else if(L.rate>0&&L.rate<0.2) w.push(`金利が ${L.rate}% になっています。${+(L.rate*100).toFixed(2)}% の間違いではないかご確認ください。`);
+  if(L.minusYears.length) w.push(`返済後の手残りがマイナスになる年があります（${L.minusYears.map(y=>y+'年目').join('、')}）。`);
+  if(L.pv>0&&L.years>d.residual) w.push(`返済年数 ${L.years}年が、残FIT ${d.residual}年より長くなっています。卒FIT後は売電単価が下がります。`);
+  if(L.years>20) w.push('21年目以降の返済は、20年の合計・自己資金IRRに含まれていません。');
+  return `<div class="sec-title">融資（金利 ${L.rate}%・${L.years}年返済${L.grace?'・据置'+L.grace+'年':''}）｜${L.method}</div>
+  <div class="metric-row">
+    ${metric('借入額',yen(L.pv),'','自己資金 '+yen(L.equity))}
+    ${metric('年間返済額（最大の年）',yen(L.maxPay))}
+    ${metric('支払利息の総額',yen(L.totalInt))}
+    ${metric('返済後CF（FIT期間平均）',yen(L.fitAvgAfter),L.fitAvgAfter>=0?'pos':'neg')}
+    ${metric('返済後CF（20年合計）',yen(L.cf20After),L.cf20After>=0?'pos':'neg')}
+    ${metric('自己資金IRR',L.eqIRR!=null?pct(L.eqIRR):'—',L.eqIRR>=0.06?'pos':'',L.equity>0?(L.eqPay!=null?'自己資金の回収 '+L.eqPay.toFixed(1)+'年':'20年では自己資金を回収できません'):'自己資金0円のため計算できません')}
+    ${metric('DSCR（最低の年）',L.dscrMin!=null?L.dscrMin.toFixed(2)+'倍':'—',L.dscrMin!=null&&L.dscrMin<1?'neg':'','営業CF÷年間返済額'+(L.dscrAvg!=null?'・返済期間の平均 '+L.dscrAvg.toFixed(2)+'倍':''))}
+  </div>${w.length?`<div class="adj-w">${w.map(x=>'<div>⚠ '+x+'</div>').join('')}</div>`:''}`;
+}
+const LOAN_ROWS=[['支払利息','支払利息'],['元金返済','元金返済'],['ローン返済','ローン返済（計）'],['返済後CF','返済後CF(税引前)',true]];
 function metric(l,v,cls,sub){return `<div class="metric"><div class="l">${l}</div><div class="v num ${cls||''}">${v}</div>${sub?`<div class="msub">${sub}</div>`:''}</div>`;}
 /* 回収年数とFIT残の関係を1行で示す。
    FIT期間内に回収できる分（プラス）は黒の太字、FIT期間をはみ出す分（マイナス）は赤 */
@@ -3635,7 +3805,7 @@ function simTable(rows,order,opts={}){
     let sum=0;
     for(let t=0;t<yrs;t++){const val=arr[t];sum+=val;
       h+=`<td class="num ${val<0?'neg':''}">${asPct?pct(val):fmtCell(val)}</td>`;}
-    if(opts.total!==false)h+=`<td class="num col-tot">${asPct?'—':fmtCell(sum)}</td>`;
+    if(opts.total!==false)h+=`<td class="num col-tot">${(asPct||(opts.noTot||[]).includes(key))?'—':fmtCell(sum)}</td>`;
     h+=`</tr>`;
   });
   h+=`</tbody></table></div>`;return h;
@@ -3654,12 +3824,15 @@ function m1HTML(){
     ${metric('年間平均売電収入',yen(s.avgRev))}
     ${metric('回収年数',s.payback!=null?s.payback.toFixed(1)+'年':'—','',payVsFit(s.payback,d.residual))}
   </div>`;
+  h+=loanHTML(s);
+  if(lossInfo(I()).on){ const b=simSecondary(noLoss()); h+=lossCmpHTML([['初年度 売電量(kWh)',b.rows.売電量[0],s.rows.売電量[0],fmtCell],['初年度 売電収入',b.rows.売電収入[0],s.rows.売電収入[0],yen],
+    ['FIT期間 平均CF',b.fitAvgCF,s.fitAvgCF,yen],['20年 営業CF',b.cf20,s.cf20,yen],['事業IRR',b.dealIRR,s.dealIRR,pct,fPt],['回収年数',b.payback,s.payback,fY]]); }
   h+=`<div class="sec-title">20年収支シミュレーション（既存設備運用）</div>`;
   h+=simTable(s.rows,[
     ['売電量','売電量(kWh)'],['売電収入','売電収入(税込)',true],
     ['コスト合計','コスト合計'],['減価償却','減価償却費'],['営業権償却','営業権償却費'],
     ['経常利益','経常利益'],['営業CF','営業CF(税引前)',true],
-    ...(s.useLoan?[['ローン返済','ローン返済'],['返済後CF','返済後CF',true]]:[]),
+    ...(s.useLoan?LOAN_ROWS:[]),
   ]);
   h+=`<div class="note"><b>セカンダリー（既存運用）:</b> 仕入れた発電所を改修せず20年運用した場合の収支。
   減価償却は中古資産（残耐用年数${d.residLife}年）、営業権は${n(I().goodwillYears)}年定額。投資家向け試算としてそのまま提示できます。</div>`;
@@ -3677,12 +3850,17 @@ function m2HTML(){
     ${metric('回収年数',skPay(s)!=null?skPay(s).toFixed(1)+'年':'—','',payVsFit(skPay(s),d.residual))}
     ${metric('強化税制ROI(初年度)',pct(s.roi),s.roi>=0.15?'pos':'')}
   </div>`;
+  h+=loanHTML(s);
+  if(lossInfo(I()).on){ const b=simSecondaryRF(noLoss()); h+=lossCmpHTML([['初年度 売電量(kWh)',b.rows.売電量[0],s.rows.売電量[0],fmtCell],['初年度 売電収入',b.rows.売電収入[0],s.rows.売電収入[0],yen],
+    ['FIT期間 平均CF',b.fitAvgCF,s.fitAvgCF,yen],['20年 営業CF',b.cf20,s.cf20,yen],['事業IRR',b.dealIRR,s.dealIRR,pct,fPt],['回収年数',skPay(b),skPay(s),fY]]); }
   h+=`<div class="sec-title">20年収支シミュレーション（取得＋リフォート）</div>`;
   h+=simTable(s.rows,[
     ['売電量','売電量(kWh)'],['売電収入','売電収入(税込)',true],['コスト合計','コスト合計'],
     ['減価償却中古','減価償却(中古設備)'],['営業権償却','営業権償却費'],['RF減価償却','RF設備減価償却'],
     ['除却損','除却損(RF時)'],['経常利益','経常利益'],['営業CF','営業CF(税引前)',true],['累積CF','累積CF'],
-  ]);
+    ...(s.useLoan?LOAN_ROWS.concat([['返済後累積','返済後の累積（自己資金から）'],['借入残高','借入残高（年末）']]):[]),
+  ],{noTot:['累積CF','返済後累積','借入残高']});
+  if(s.useLoan) h+=`<div class="note">経常利益・営業CF・事業IRRは、支払利息を引く前の数字です（融資の有無で変わりません）。融資後の手残りは「返済後CF」「自己資金IRR」をご覧ください。</div>`;
   h+=`<div class="metric-row" style="margin-top:14px">
     ${metric('即時償却効果(税率30%)',yen(s.immediateDep))}
     ${metric('税額控除(7%)',yen(Math.round(d.rfIn*0.07)))}
@@ -3706,6 +3884,8 @@ function m3HTML(){
     ${metric('発電量(RF前→後)',kwh(d.gen)+' → '+kwh(d.rfGenAfter))}
     ${metric('発電量UP率',pct(d.rfGenRate),d.rfGenRate>=0.3?'pos':'')}
   </div>`;
+  if(lossInfo(I()).on){ const b=simRefortOnly(noLoss()); h+=lossCmpHTML([['初年度 売電収益増加',b.rows.売電収益増加[0],s.rows.売電収益増加[0],yen],['収益増加額(20年)',b.incomeTotal,s.incomeTotal,yen],
+    ['純増効果(20年)',b.netGain20,s.netGain20,yen],['回収年数',b.payback,s.payback,fY]]); }
   h+=`<div class="sec-title">RF投資効果 20年（発電量増加＋節税）</div>`;
   h+=simTable(s.rows,[
     ['RF前発電','RF前予想発電量(kWh)'],['RF後発電','RF後想定発電量(kWh)'],['発電増加','発電増加量(kWh)'],
@@ -3725,7 +3905,7 @@ function m3HTML(){
     ${metric('FIT期間内 純増',yen(s.netGainFIT),s.netGainFIT>=0?'pos':'neg')}
   </div>`;
   h+=`<div class="note"><b>リフォートのみ（高圧）:</b> 現オーナーの発電所を改修した場合、発電量がどれだけ増え、20年でどれだけ純増するかを試算。
-  増加分のみFIT/卒FIT単価で評価し、RF投資額を回収する形。出力抑制は考慮していません。</div>`;
+  増加分のみFIT/卒FIT単価で評価し、RF投資額を回収する形。${lossInfo(I()).on?'出力抑制・ロスを差し引いた売電量で計算しています。':'出力抑制は考慮していません（上の「出力抑制を反映する」で反映できます）。'}</div>`;
   return h;
 }
 function cmpRow(l,a,b,hl){const diff=b-a;
@@ -3750,11 +3930,13 @@ function cmpHTML(){
     ['投資額(税込)',yen(m1.inv)],['事業IRR',m1.dealIRR!=null?pct(m1.dealIRR):'—',m1.dealIRR>=0.06],
     ['初年度表面利回り',m1.surfaceY!=null?pct(m1.surfaceY):'—'],
     ['年間平均売電',yen(m1.avgRev)],['20年営業CF',yen(m1.cf20),true],['回収年数',m1.payback!=null?m1.payback.toFixed(1)+'年':'—'],
+    ...(m1.useLoan?[['自己資金IRR',m1.loan.eqIRR!=null?pct(m1.loan.eqIRR):'—'],['返済後CF(FIT平均)',yen(m1.loan.fitAvgAfter)]]:[]),
   ]:null,'販売価格・発電量');
   h+=cmpCard('m2','② セカンダリーRF（取得＋RF）',bestKey==='m2',m2?[
     ['総投資額(税込)',yen(m2.totalInv)],['事業IRR',m2.dealIRR!=null?pct(m2.dealIRR):'—',m2.dealIRR>=0.06],
     ['初年度表面利回り',m2.surfaceY!=null?pct(m2.surfaceY):'—'],
     ['FIT期間平均CF',yen(m2.fitAvgCF)],['20年営業CF',yen(m2.cf20),true],['強化税制ROI',pct(m2.roi),m2.roi>=0.15],
+    ...(m2.useLoan?[['自己資金IRR',m2.loan.eqIRR!=null?pct(m2.loan.eqIRR):'—'],['返済後CF(FIT平均)',yen(m2.loan.fitAvgAfter)]]:[]),
   ]:null,'仕入＋リフォート価格・RF後発電量');
   h+=cmpCard('m3','③ リフォートのみ（オーナー）',false,m3?[
     ['RF価格(税込)',yen(m3.rfIn)],['収益増加(20年)',yen(m3.incomeTotal),true],
@@ -4055,7 +4237,27 @@ function shHead(deal,title,subt,badge){
 function shSpec(chips){return `<div class="sh-spec">${chips.map(c=>`<span class="chip ${c[2]||''}">${c[0]}<b>${c[1]}</b></span>`).join('')}</div>`;}
 function shKpiTiles(arr){return `<div class="sh-kpis">${arr.map(k=>`<div class="sh-kpi ${k.cls||''}"><div class="l">${k.l}</div><div class="v">${k.v}</div>${k.s?`<div class="s">${k.s}</div>`:''}</div>`).join('')}</div>`;}
 function shMsg(html){return `<div class="sh-msg">${html}</div>`;}
-function shFoot(m){return `<div class="sh-foot"><b>ご留意事項：</b>${m==='m1'?'':'<span class="sh-foot-warn">工事期間中の売電停止、ならびに電力会社への申請・受理手続きの遅延等により生じた売電収入の減少について、売電補填はいたしません。</span>'}本資料は現地調査・ヒアリング情報に基づく想定シミュレーションであり、記載の発電量・収益・利回り・税制効果等を保証するものではありません。FIT／FIP制度・税制・出力制御等の前提は変動する可能性があります。最終的なご判断は税理士・会計士等の専門家にご確認ください。　株式会社アースコム</div>`;}
+/* 提案書に載せる「調整した前提」の説明。調整していなければ空 */
+function adjNote(I,loan){
+  const L=lossInfo(I), p=v=>+(v*100).toFixed(2)+'%', a=[];
+  if(L.on){ const x=[];
+    if(L.fit>0||L.post>0) x.push(L.fit===L.post? `出力抑制 年${p(L.fit)}` : `出力抑制 FIT期間 年${p(L.fit)}・卒FIT後 年${p(L.post)}`);
+    if(L.etc>0) x.push(`その他の発電ロス 年${p(L.etc)}`);
+    a.push(`売電量・収益は、${x.join('、')}を差し引いて試算しています（年間発電量・月別発電量の表示は差し引く前の値）。`); }
+  if(loan&&loan.use) a.push(`融資は、借入額${yen(loan.pv)}・金利 年${loan.rate}%・${loan.years}年返済${loan.grace?`（うち据置${loan.grace}年）`:''}・${loan.method}での概算です。実際の条件は金融機関の審査・契約によります。`);
+  return a.join('');
+}
+/* 融資ありのときだけ、年別収支シートに足すタイルと行 */
+function loanTiles(s){ const L=s.loan; if(!L||!L.use) return '';
+  return shKpiTiles([
+    {l:'借入額',v:yen(L.pv),s:'自己資金 '+yen(L.equity)},
+    {l:'年間返済額（最大の年）',v:yen(L.maxPay),s:`金利 年${L.rate}%・${L.years}年返済`},
+    {l:'返済後CF（FIT期間平均）',v:yen(L.fitAvgAfter),s:'税引前・返済後の手残り',cls:'gold'},
+    {l:'自己資金IRR',v:L.eqIRR!=null?pct(L.eqIRR):'—',s:L.eqPay!=null?'自己資金の回収 '+L.eqPay.toFixed(1)+'年':'',cls:'nv'}]); }
+function loanDefs(s,N){ if(!s.useLoan) return [];
+  return [{lbl:'支払利息',arr:s.rows.支払利息},{lbl:'元金返済',arr:s.rows.元金返済},{lbl:'返済後CF(税引前)',arr:s.rows.返済後CF,cls:'op'},
+    {lbl:'返済後の累積',arr:s.rows.返済後累積,cls:'cum',tot:nfn(s.rows.返済後累積[N-1])}]; }
+function shFoot(m,note){return `<div class="sh-foot"><b>ご留意事項：</b>${m==='m1'?'':'<span class="sh-foot-warn">工事期間中の売電停止、ならびに電力会社への申請・受理手続きの遅延等により生じた売電収入の減少について、売電補填はいたしません。</span>'}${note?`<b>${note}</b>`:''}本資料は現地調査・ヒアリング情報に基づく想定シミュレーションであり、記載の発電量・収益・利回り・税制効果等を保証するものではありません。FIT／FIP制度・税制・出力制御等の前提は変動する可能性があります。最終的なご判断は税理士・会計士等の専門家にご確認ください。　株式会社アースコム</div>`;}
 
 /* ==================== お見積・月別発電量 ==================== */
 const QUOTE_PRESET=[
@@ -4401,7 +4603,7 @@ function sheetFlyer(deal){
     <div class="fl-note">
       ※1 除却損の計上時期・可否については税理士等の専門家によるご確認が必要です。　※2 FIT単価は${d.fit||'—'}円/kWh（税抜）で試算。買取収入は税込。<br>
       ※3 発電量UP率はRF前後の比較値（想定）。　※4 初年度はリフォート前後のCFを含む表面利回り（概算）。　※5 FIT期間平均CF＝FIT期間の年間平均キャッシュフロー（税引前）。<br>
-      ※6 20年累計営業CF＝営業CFの20年累計（税引前）。　※7 事業IRR＝総投資額${yen(s.totalInv)}と20年の営業CFをもとに算出（概算）。
+      ※6 20年累計営業CF＝営業CFの20年累計（税引前）。　※7 事業IRR＝総投資額${yen(s.totalInv)}と20年の営業CFをもとに算出（概算）。${adjNote(I)}
       本資料は現時点の想定値であり、発電量・収益・利回り・制度・税制・出力抑制等の前提条件は変動する可能性があります。最終的なご判断は税理士・会計士等の専門家にご確認ください。
       ${map?'　物件所在地：'+esc(loc):''}
     </div>
@@ -4455,7 +4657,7 @@ function sheetCoverSK(deal){
     </div>
     <div style="flex:1"></div>
     <div style="padding:0 26px 40px;font-size:10px;color:#8a939c;line-height:1.6">
-      ※ 本試算は現時点の想定値です。除却損の計上時期・可否については税理士等の専門家によるご確認が必要です。
+      ※ 本試算は現時点の想定値です。${adjNote(I)}除却損の計上時期・可否については税理士等の専門家によるご確認が必要です。
     </div>
     <div class="cv-conf"><b>CONFIDENTIAL</b>｜本資料は${esc(cust)}様のご検討用に作成した機密情報です。第三者への開示・転送・複製はご遠慮ください。</div>
   </div>`;
@@ -4485,7 +4687,7 @@ function riskModel(p){
      （現状＝既存パネル劣化率、リフォート後＝リフォート後劣化率、単価は税込） */
   const SR=p.series||null;
   if(SR){ decay.s3=(p.degrf||0)/100; base.s3=SR.s3[0]||base.s3; }
-  const genAt=(k,i)=> (SR&&k==='s0')? (SR.s0[i]||0) : (SR&&k==='s3')? (SR.s3[i]||0) : base[k]*Math.pow(1-decay[k],i);
+  const genAt=(k,i)=> (SR&&k==='s0')? (SR.s0[i]||0) : (SR&&k==='s3')? (SR.s3[i]||0) : base[k]*Math.pow(1-decay[k],i)*(SR&&SR.lf?SR.lf[i]:1);
   const priceIn=i=> SR? (SR.price[i]||0) : priceAt(i+1)*1.1;      // 税込の単価
   const failY=Math.min(N,Math.max(3,Math.round((fit||N)*0.6)));
   const genS0=[]; for(let i=0;i<N;i++)genS0.push(genAt('s0',i));
@@ -4601,7 +4803,7 @@ function sheetRisk(deal){
       <div>PCS交換のみは、パネルが古いまま残るため発電量+${(+m._uppcs).toFixed(1)}%・毎年${m._deg.toFixed(1)}%低下で計算</div>
     </div></div>
     <div class="rk-chart">${riskBarSVG(bars2,'現状維持と比べ、取り戻せる金額（万円）')}</div></div>
-    <div class="rk-foot">本資料は現地調査・ヒアリング情報に基づく想定シミュレーションであり、記載の発電量・収益・利回り・税制効果等を保証するものではありません。FIT／FIP制度・税制・出力制御等の前提は変動する可能性があります。最終的なご判断は税理士・会計士等の専門家にご確認ください。　株式会社アースコム</div>
+    <div class="rk-foot">${lossInfo(I).on?`<b>発電量・金額は、${adjNote(I).replace(/^売電量・収益は、/,'').replace(/（年間発電量.*?）/,'')}</b>`:''}本資料は現地調査・ヒアリング情報に基づく想定シミュレーションであり、記載の発電量・収益・利回り・税制効果等を保証するものではありません。FIT／FIP制度・税制・出力制御等の前提は変動する可能性があります。最終的なご判断は税理士・会計士等の専門家にご確認ください。　株式会社アースコム</div>
   </div>`;
 }
 function riskBarSVG(items,title){
@@ -4890,7 +5092,7 @@ function sheetM3(deal,mode){
     const t3=`<div class="sh-sec">現状維持 vs リフォート後（初年度・税込）</div>
       <div class="vs-big">
         <div class="vh">項目</div><div class="vh">現状維持のまま</div><div class="vh"></div><div class="vh aft">リフォート実施後</div><div class="vh diff">差額（年間）</div>
-        ${vsRow('年間 発電量',d.gen,d.rfGenAfter,false,'kWh')}
+        ${vsRow('年間 '+(lossInfo(I).on?'売電量（抑制後）':'発電量'),s.rows.RF前発電[0],s.rows.RF後発電[0],false,'kWh')}
         ${vsRow('年間 売電収入',s.cur.rev,s.aft.rev,true)}
       </div>`;
     return spec+kpis+msg+t1+t2+t3;
@@ -4974,12 +5176,12 @@ function sheetM1(deal){
   defs.push({lbl:'営業権償却費',arr:s.rows.営業権償却});
   defs.push({lbl:'経常利益',arr:s.rows.経常利益,cls:'sum'});
   defs.push({lbl:'営業CF(税引前)',arr:s.rows.営業CF,cls:'op'});
-  if(s.useLoan){defs.push({lbl:'ローン返済',arr:s.rows.ローン返済});defs.push({lbl:'返済後CF',arr:s.rows.返済後CF,cls:'sum'});}
   defs.push({lbl:'累積CF',arr:cum,cls:'cum',tot:nfn(cum[N-1])});
+  defs.push(...loanDefs(s,N));
   defs.push({lbl:'実質利回り(IRR)',arr:y1,pct:true,tot:s.dealIRR!=null?pct(s.dealIRR):'—'});
   const tbl=shYearTable('年別収支（円）',N,defs,{residual:d.residual,endYear:d.fitEndYear||null,postPrice:(I.sotsuApply==='適応'?n(I.sotsuFit):0)});
   const msg=shMsg(`<b>ご提案の要点：</b>既存設備のまま取得・運用した場合の収支です。残FIT <b>${d.residual}年</b>の安定した売電収入をベースに、想定IRR <b>${s.dealIRR!=null?pct(s.dealIRR):'—'}</b> を見込みます。`);
-  return spec+kpis+msg+tbl;
+  return spec+kpis+loanTiles(s)+msg+tbl;
 }
 /* ===== 卒FIT後比較（セカンダリーRF一括 ⑨）=====
    「何もしない（既存パネル劣化率）」と「ReFort（リフォート後劣化率）」の卒FIT後の売電収入を比べる。
@@ -4993,9 +5195,10 @@ function postFitModel(I){
   const sotsu=(I.sotsuApply==='適応')&&post>0;
   const A=[],B=[],C=[],pr=[];
   for(let i=0;i<N;i++){
-    A.push(d.gen*Math.pow(1-degE,i));
-    B.push(d.rfGenAfter*Math.pow(1-degR,i));
-    C.push(i<R? A[i] : d.rfGenAfter*Math.pow(1-degR,i-R));
+    const lf=lossAt(I,i+1,R);
+    A.push(d.gen*Math.pow(1-degE,i)*lf);
+    B.push(d.rfGenAfter*Math.pow(1-degR,i)*lf);
+    C.push(i<R? A[i] : d.rfGenAfter*Math.pow(1-degR,i-R)*lf);
     pr.push(i<R? d.fit*1.1 : (sotsu? post*1.1 : 0));
   }
   const rA=A.map((g,i)=>g*pr[i]), rB=B.map((g,i)=>g*pr[i]), rC=C.map((g,i)=>g*pr[i]);
@@ -5059,7 +5262,7 @@ function sheetPost(deal){
       : '残FIT期間が20年以上あり、試算期間（20年）の中に卒FIT後が含まれないため';
     return `<div class="pf-na">${why}、このページは作成できません。<br>取込Excelの「卒FIT単価」「卒FIT反映（適応）」をご確認ください。</div>`;
   }
-  const R=m.R, P=m.P, g0=d.gen||1;
+  const R=m.R, P=m.P, g0=m.A[0]||1;
   const dropEnd=(m.A[R]/g0-1)*100, drop20=(m.A[m.N-1]/g0-1)*100;
   const fy=R+1;
   const perYear=m.postGap/P, perDay=m.postGap/(P*365);
@@ -5152,10 +5355,11 @@ function sheetM2(deal){
     {lbl:'経常利益',arr:s.rows.経常利益,cls:'sum'},
     {lbl:'営業CF(税引前)',arr:s.rows.営業CF,cls:'op'},
     {lbl:'累積CF',arr:s.rows.累積CF,cls:'cum',tot:nfn(s.rows.累積CF[N-1])},
+    ...loanDefs(s,N),
     {lbl:'実質利回り(IRR)',arr:y2,pct:true,tot:s.dealIRR!=null?pct(s.dealIRR):'—'},
   ],{residual:d.residual,endYear:d.fitEndYear||null,postPrice:(I.sotsuApply==='適応'?n(I.sotsuFit):0)});
   const msg=shMsg(`<b>ご提案の要点：</b>取得後にリフォートを実施し、発電量を <b>${pct(d.rfGenRate)}</b> 高めて運用する想定です。リフォート部分は生産性向上設備として強化税制（即時償却・税額控除）の対象となる可能性があります（中古取得分は対象外）。`);
-  return spec+kpis+msg+tbl;
+  return spec+kpis+loanTiles(s)+msg+tbl;
 }
 function sheetCmp(deal){
   const I=deal.inputs,d=derive(I);
@@ -5169,8 +5373,8 @@ function sheetCmp(deal){
   ]);
   const card=(key,title,lines)=>`<div class="cc ${best===key?'best':''}"><h4>${title}${best===key?'<span class="star">IRR最良</span>':''}</h4>${lines.map(([k,v])=>`<div class="ln"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div>`;
   const cards=`<div class="sh-sec">3シナリオ比較</div><div class="sh-cmp">
-    ${card('m1','① セカンダリー',m1?[['取得価格(税込)',yenM(m1.inv)],['事業IRR',pct(m1.dealIRR)],['初年度表面利回り',m1.surfaceY!=null?pct(m1.surfaceY):'—'],['20年累計CF',yenM(m1.cf20)],['回収年数',m1.payback!=null?m1.payback.toFixed(1)+'年':'—']]:[['—','販売価格・発電量の入力が必要']])}
-    ${card('m2','② セカンダリーRF',m2?[['総投資額(税込)',yenM(m2.totalInv)],['事業IRR',pct(m2.dealIRR)],['初年度表面利回り',m2.surfaceY!=null?pct(m2.surfaceY):'—'],['20年累計CF',yenM(m2.cf20)],['強化税制ROI',pct(m2.roi)]]:[['—','仕入＋RF価格・発電量の入力が必要']])}
+    ${card('m1','① セカンダリー',m1?[['取得価格(税込)',yenM(m1.inv)],['事業IRR',pct(m1.dealIRR)],['初年度表面利回り',m1.surfaceY!=null?pct(m1.surfaceY):'—'],['20年累計CF',yenM(m1.cf20)],['回収年数',m1.payback!=null?m1.payback.toFixed(1)+'年':'—'],...(m1.useLoan?[['自己資金IRR（融資後）',m1.loan.eqIRR!=null?pct(m1.loan.eqIRR):'—']]:[])]:[['—','販売価格・発電量の入力が必要']])}
+    ${card('m2','② セカンダリーRF',m2?[['総投資額(税込)',yenM(m2.totalInv)],['事業IRR',pct(m2.dealIRR)],['初年度表面利回り',m2.surfaceY!=null?pct(m2.surfaceY):'—'],['20年累計CF',yenM(m2.cf20)],['強化税制ROI',pct(m2.roi)],...(m2.useLoan?[['自己資金IRR（融資後）',m2.loan.eqIRR!=null?pct(m2.loan.eqIRR):'—']]:[])]:[['—','仕入＋RF価格・発電量の入力が必要']])}
     ${card('m3','③ リフォートのみ',m3?[['RF費用(税込)',yenM(m3.rfIn)],['発電量UP率',pct(d.rfGenRate)],['20年収益増加',yenM(m3.incomeTotal)],['20年純増効果',yenM(m3.netGain20)],['強化税制ROI',pct(m3.roi)]]:[['—','RF価格・発電量の入力が必要']])}
   </div>`;
   const msg=shMsg('<b>比較の見方：</b>①②は当社が取得し投資家へご提案する事業視点の利回り比較（金枠＝IRR最良）。③は現オーナー様がリフォートを実施した場合の投資効果です。');
@@ -5202,7 +5406,7 @@ function buildSheet(deal,model,showOwner){
   const badges={m1:'① セカンダリー（取得・運用）',m2:'② セカンダリーリフォート',post:'卒FIT後比較（何もしなかった場合）',m3f:'③-1 リフォート提案｜FIT残期間',m3:'③-2 リフォート提案｜20年',cmp:'3シナリオ比較',est:'④ お見積書（お客様用）',mon:'⑤ 発電シミュレーション（お客様用）'};
   const i=deal.inputs;
   const subt=`${esc(i.plantName||deal.name||'')}${i.location?'｜'+esc(i.location):''}`;
-  return `<div class="sheet">${shHead(deal,titles[m],subt,badges[m])}${body}${shFoot(m)}</div>`;
+  return `<div class="sheet">${shHead(deal,titles[m],subt,badges[m])}${body}${shFoot(m,m==='est'?'':adjNote(i,m==='m1'?simSecondary(i).loan:m==='m2'?simSecondaryRF(i).loan:null))}</div>`;
 }
 
 
@@ -6373,11 +6577,11 @@ function openRiskCompare(deal){
   const I=deal.inputs, d=derive(I), s=simRefortOnly(I);
   const rfCost=Math.round(s.rfIn||n(I.rfPriceEx)*1.1||0);
   const p={
-    gnow:Math.round(d.gen||n(I.actualGen)||0), horizon:20, fityears:Math.max(0,d.residual||0),
+    gnow:Math.round((d.gen||n(I.actualGen)||0)*lossAt(I,1,d.residual)), horizon:20, fityears:Math.max(0,d.residual||0),
     fitprice:d.fit||n(I.fitPrice)||0, postprice:n(I.sotsuFit)||10,
     uptotal:+((d.rfGenRate||0)*100).toFixed(1),
     deg:+((n(I.degExist)||0)*100).toFixed(2),
-    degrf:+((n(I.degRF)||0)*100).toFixed(2), gafter:Math.round(d.rfGenAfter||0), upbase:+((d.rfGenRate||0)*100).toFixed(1),
+    degrf:+((n(I.degRF)||0)*100).toFixed(2), gafter:Math.round((d.rfGenAfter||0)*lossAt(I,1,d.residual)), upbase:+((d.rfGenRate||0)*100).toFixed(1),
     ctotal:rfCost,
     cpcs:Math.round(rfCost*0.25), cpanel:Math.round(rfCost*0.75),
     plant:(I.plantName||deal.name||'発電所')
@@ -6709,8 +6913,11 @@ function riskParamsFor(deal){
   // 現状＝既存パネル劣化率（標準0.5%/年）、総合改善＝リフォート後劣化率（標準0.2%/年）でリフォート提案ページと同じ系列を作る
   p.deg=+((n(I.degExist)||0)*100).toFixed(2);
   p.degrf=+((n(I.degRF)||0)*100).toFixed(2);
-  p.series={ s0:genSeries(d.gen,n(I.degExist),d.residual,I.sotsuApply),
-             s3:genSeries(d.rfGenAfter,n(I.degRF),d.residual,I.sotsuApply),
+  /* 出力抑制・その他ロスは、現状／リフォート後／PCS交換のみの全ケースに同じ率で掛ける（gnow は1年目の率で差し引き済みにする） */
+  const lf1=lossAt(I,1,d.residual)||1; if(lf1!==1) p.gnow=Math.round(p.gnow*lf1);
+  p.series={ s0:genSeries(d.gen,n(I.degExist),d.residual,I.sotsuApply,I),
+             s3:genSeries(d.rfGenAfter,n(I.degRF),d.residual,I.sotsuApply,I),
+             lf:Array.from({length:20},(_,i)=>lossAt(I,i+1,d.residual)/lf1),
              price:priceSeries(d.fit,n(I.sotsuFit),d.residual,I.sotsuApply,d.fitFrac) };
   return p;
 }
@@ -6879,7 +7086,7 @@ function gdData(deal){
   const near=dcMW? CASES.slice().sort((a,b)=>Math.abs(a[1]-dcMW)-Math.abs(b[1]-dcMW)).slice(0,2) : [];
   return {deal,I,s,d,fitY,sotsu,irrFit,irr20,netFit,plusY,net20:sotsu?s.netGain20:netFit,rk,q,dcMW,near,
     cust:(I.customer||'お客様'), plant:(I.plantName||deal.name||'発電所'),
-    revNow:(d.gen||0)*(d.fit||0)*1.1, revAft:(d.rfGenAfter||0)*(d.fit||0)*1.1, up1:inc[0]||0};
+    revNow:s.cur.rev||0, revAft:s.aft.rev||0, up1:inc[0]||0};
 }
 const gdMan=v=>Math.round((v||0)/10000).toLocaleString('ja-JP')+'万円';
 const gdKwh=v=>Math.round(v||0).toLocaleString('ja-JP')+' kWh';
@@ -7152,7 +7359,7 @@ function bdData(deal){
 function bdHead(deal,title,badge){ const i=deal.inputs||{};
   return shHead(deal,title,`${i.plantName||deal.name||''}${i.location?'｜'+i.location:''}`,badge); }
 function bdBadge(X){ return '役員会説明パック'+(X&&X.SC&&X.SC.k!=='base'?'｜'+X.SC.label:''); }
-function bdFoot(X){ return `<div class="sh-foot"><b>ご留意事項：</b><span class="sh-foot-warn">工事期間中の売電停止、ならびに電力会社への申請・受理手続きの遅延等により生じた売電収入の減少について、売電補填はいたしません。</span>本資料の金額・利回りはすべて税引前の想定シミュレーションであり、保証するものではありません${X&&X.hvGuar?'（発電量保証は、保証書・契約書に定める条件によります）':''}。工程・期間は仮のもので、案件ごとに異なります。税務の取り扱いは貴社顧問税理士にご確認ください。　株式会社アースコム</div>`; }
+function bdFoot(X){ return `<div class="sh-foot"><b>ご留意事項：</b>${X&&X.I?`<b>${adjNote(X.I)}</b>`:''}<span class="sh-foot-warn">工事期間中の売電停止、ならびに電力会社への申請・受理手続きの遅延等により生じた売電収入の減少について、売電補填はいたしません。</span>本資料の金額・利回りはすべて税引前の想定シミュレーションであり、保証するものではありません${X&&X.hvGuar?'（発電量保証は、保証書・契約書に定める条件によります）':''}。工程・期間は仮のもので、案件ごとに異なります。税務の取り扱いは貴社顧問税理士にご確認ください。　株式会社アースコム</div>`; }
 function bdPage(deal,X,title,inner){ return `<div class="sheet bd">${bdHead(deal,title,bdBadge(X))}<div class="bd-body">${inner}</div>${bdFoot(X)}</div>`; }
 /* 一括提案と共通のページ（回収・発電シミュ等）に、選択中のシナリオ名の札を付ける */
 function bdTag(html,X){
@@ -7410,9 +7617,16 @@ function closeAll(){ $('#allOverlay').classList.remove('show'); $('#allRoot').in
    ▼更新のしかた：APP_VERSION を上げて、CHANGELOG の先頭に1行足すだけ。
      ヘッダーのバージョン表示・更新履歴・「新着」印はすべて自動で反映されます。
    ======================================================== */
-const APP_VERSION = '2026.12.18b';
+const APP_VERSION = '2026.12.25';
 
 const CHANGELOG = [
+  ['2026.12.25', [
+    '<b>出力抑制と融資を、アプリの中で調整できるようにしました。</b>案件画面の「① セカンダリー」「② セカンダリーRF」「③ リフォートのみ」「3シナリオ比較」の上に調整パネルが出ます。スライダーか数字を動かすと、下の結果と提案書がその場で変わります（案件ごとに保存。左の入力欄⑧とも連動）',
+    '<b>出力抑制</b>：FIT期間の抑制率、卒FIT後の抑制率、その他の発電ロスを設定でき、反映前と反映後の差を表で確認できます。①②③、放置リスク比較、卒FIT後比較、役員会説明パックまで同じ率で反映し、資料の注意書きに前提を自動で載せます。実績発電量には過去の抑制分が含まれているため、<b>今後さらに減る分だけ</b>を入れてください',
+    '<b>融資</b>：② セカンダリーRF にも融資を反映しました（これまでは①だけでした）。金利・返済年数・据置期間・自己資金・返済方法（元利均等の年払い／毎月払い、元金均等の毎月払い）を変えられ、返済額・支払利息・返済後CF・自己資金IRR・DSCRが出ます。年別収支の提案書にも載ります',
+    '<b>※ 融資を「使用する」にしている案件は、① の「事業IRR」の数字が変わります。</b>これまでは融資後の利回りを「事業IRR」と表示していましたが、②と同じ「投資額全体に対する利回り」に統一し、融資後の利回りは「自己資金IRR」として分けて表示します',
+    '出力抑制を「反映しない」、融資を「しない」のままの案件は、数字は変わりません',
+  ]],
   ['2026.12.18b', [
     '<b>現調スライドを、どこからでもワンクリックで開けるようにしました。</b>案件画面の上に「📷 現調スライド」ボタン、案件一覧に「現調（20日ルール）」列を追加（一覧の列は「列の設定」で表示・非表示を変えられます）',
     '<b>20日ルール（現調から20日以内に提案）を管理します。</b>現調AIチェックで現調スライドのURLを入れた日が「現調日」になり（変更可）、「現調後の提案」タスクが期限つきで自動登録されます（商談ボード・Chatworkにも反映）。提案日を入れるか「今日提案した」を押すと完了。残り5日で黄色、超過で赤の表示になります',
@@ -7792,6 +8006,17 @@ const MANUAL = [
     '</table>',
     '<p>いずれも20年・年単位で、売電量／売電収入／地代／電気代／保険料／メンテ費／保安協会費／償却資産税／撤去費積立／PCS交換／減価償却／営業権償却／経常利益／営業CF／ローン返済／返済後CF を出しています。</p>',
     '<div class="mnote"><b>卒FIT</b>は「適応」にすると残FIT年数以降も卒FIT単価で発電が続く前提になります。「不適合」にすると残FIT年数で収入がゼロになります。提案の前提が変わるので、どちらで出すか必ず確認してください。</div>',
+  ]},
+
+  { id:'adjust', t:'⑤-2 出力抑制・融資の調整', b:[
+    '<p>シミュレーションの各タブの上にある<b>調整パネル</b>で動かします。数字を動かすと自動で「反映」に切り替わり、チェックを外すと元の数字に戻ります。</p>',
+    '<table class="mtbl"><tr><th>項目</th><th>入れ方</th></tr>' +
+    '<tr><td>出力抑制率</td><td>今後さらに減ると見込む分（%/年）。実績発電量には過去の抑制分が含まれているため、二重に引かないこと</td></tr>' +
+    '<tr><td>金利・返済年数・据置</td><td>金利は「2」と入れると年2%。据置期間中は利息だけを払います（返済年数に含む）</td></tr>' +
+    '<tr><td>自己資金</td><td>金額で入れるか、借入割合のボタンで自動計算。②の投資額は、設備・リフォート・土地・仲介手数料の合計です</td></tr>' +
+    '<tr><td>自己資金IRR／DSCR</td><td>自己資金に対する利回り／営業CFが返済額の何倍あるか。DSCRが1倍を下回る年は、売電収入だけでは返済できません</td></tr>' +
+    '</table>',
+    '<div class="mnote">税金は計算に入れていません（すべて税引前）。融資条件は金融機関の審査で決まるため、お客様には概算としてお伝えください。</div>',
   ]},
 
   { id:'output', t:'⑥ 提案書の出し方', b:[
