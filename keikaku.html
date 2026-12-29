@@ -914,6 +914,29 @@ textarea.ruled{width:100%;border:1px solid #8C98AA;border-radius:2px;padding:0 1
 .rv-final{margin-top:16px;border:2px solid var(--navy);border-radius:10px;padding:14px 16px}
 .linkbtn{background:none;border:0;color:var(--shu);font-size:12px;text-decoration:underline}
 
+
+/* 機能ナビ（画面の上で場所を示しながら案内する） */
+#tourblock{position:fixed;inset:0;z-index:9600;display:none}
+#tourspot{position:fixed;z-index:9601;display:none;border-radius:10px;border:3px solid var(--gold);box-shadow:0 0 0 9999px rgba(10,20,40,.62);pointer-events:none}
+#tourcard{position:fixed;z-index:9602;display:none;width:360px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;background:#fff;border-radius:14px;padding:18px 20px 16px;box-shadow:0 18px 50px rgba(0,0,0,.35);outline:none}
+body.touring #tourblock,body.touring #tourcard{display:block}
+body.touring #fab{z-index:9599}
+#tourcard .tc-k{font-size:12px;color:var(--ink-3);font-weight:700}
+#tourcard h3{font-size:18px;line-height:1.45;margin:4px 0 8px}
+#tourcard p{font-size:14.5px;line-height:1.85;margin:0;color:var(--ink-2)}
+#tourcard .tc-b{display:flex;gap:8px;margin-top:16px;align-items:center;flex-wrap:wrap}
+#tourcard .btn{min-height:42px}
+.tourx{background:none;border:0;color:var(--ink-3);font-size:13px;text-decoration:underline;padding:10px 4px;margin-left:auto;cursor:pointer}
+#newsbox{position:fixed;inset:0;z-index:9500;background:rgba(10,20,40,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+#newsbox .nb{background:#fff;border-radius:16px;width:560px;max-width:100%;max-height:calc(100vh - 32px);overflow:auto;padding:24px;outline:none}
+#newsbox h2{font-size:22px;line-height:1.4;margin:0 0 6px}
+.nvrow{display:flex;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--rule-2)}
+.nvrow>div{flex:1;min-width:0}
+.nvrow b{font-size:15px;line-height:1.5}
+.nvrow .btn{flex-shrink:0}
+.nvnew{display:inline-block;background:var(--shu);color:#fff;font-size:11px;font-weight:700;border-radius:4px;padding:1px 7px;margin-right:7px}
+#nvq{width:100%;font-size:16px;padding:12px 14px;border:1px solid var(--rule);border-radius:10px;background:#fff}
+@media(max-width:640px){.nvrow{flex-wrap:wrap}.nvrow>div{flex-basis:100%}#newsbox .nb{padding:20px 18px}}
 </style>
 </head>
 <body>
@@ -993,6 +1016,7 @@ textarea.ruled{width:100%;border:1px solid #8C98AA;border-radius:2px;padding:0 1
     <button class="navlink" data-go="yougo" id="nav-yougo"></button>
     <button class="navlink" data-go="notes" id="nav-notes"></button>
     <button class="navlink" data-go="learn" id="nav-learn"></button>
+    <button class="navlink" data-go="navi" id="nav-navi"></button>
     <button class="navlink" data-go="manual" id="nav-manual"></button>
     <div class="railsep" id="as-sep" style="display:none"></div>
     <div class="railhead" id="as-head" style="display:none">幹部</div>
@@ -1010,6 +1034,7 @@ textarea.ruled{width:100%;border:1px solid #8C98AA;border-radius:2px;padding:0 1
 <div id="viewer"></div>
 <div id="termsheet"></div>
 <div id="toast"></div>
+<div id="tourblock"></div><div id="tourspot"></div><div id="tourcard" role="dialog" aria-live="polite" tabindex="-1"></div>
 
 <button id="fab" aria-label="経営コンパスAIに相談する" style="display:none">
   <span class="pill">経営コンパスAIに相談する</span>
@@ -1052,7 +1077,7 @@ const CFG = {
   SUPABASE_KEY : 'sb_publishable_yAUGrTJjqg56S16D7BI2oQ_pbt1olLa',
   BUCKET       : 'keikaku',
   APP_ID       : 'keikaku',
-  APP_VERSION  : '3.2',
+  APP_VERSION  : '3.3',
   // 紙面表示：印刷用の経営計画書PDF（Supabase Storage の keikaku バケット内）
   PAPER_PDF    : 'paper/19.pdf',
   // 経営コンパスAI：共通のAI中継（APIキーはEdge Function側。HTMLには書かない）
@@ -1204,6 +1229,7 @@ async function boot() {
   bindUI();
   bindChat();
   route();
+  setTimeout(showNews, 600);
 }
 
 /* 機密保護：反復透かしは廃止（デザイン指示）。閲覧者名を画面の隅に1か所だけ表示し、
@@ -1239,7 +1265,7 @@ async function loadAll() {
   S.paper = Object.fromEntries(S.paperRows.map(r => [polKey(r.policy_key), r]));
   S.links   = links || [];
   S.catalog = catalog || {};
-  S.updates  = updates || [];
+  S.updates  = withBuiltin(updates || []);
   S.seenVer  = seen?.[0]?.version || null;
   const src = r => r.source || 'keikaku';
   S.tabs     = tabs.filter(t => src(t) === 'keikaku');
@@ -1509,7 +1535,8 @@ function renderRail() {
   const rb = $('#nav-rules'); if (rb) rb.style.display = (S.ruleTabs || []).length ? '' : 'none';
   nav('nav-notes', 'memo', '自分のメモ');
   nav('nav-learn', 'bulb', '学習の記録');
-  nav('nav-manual','help', '使い方', '<span class="n" id="manualn" style="display:none">新</span>');
+  nav('nav-navi',  'compass', '機能ナビ', '<span class="n" id="manualn" style="display:none">新</span>');
+  nav('nav-manual','help', '使い方');
   nav('nav-assess','pdca', '方針アセスメント');
 }
 
@@ -1537,6 +1564,7 @@ function route() {
     study: viewStudy,
     learn: viewLearn,
     manual: viewManual,
+    navi: viewNavi,
     admin: viewAdmin,
     assess: viewAssess,
     assessWs: viewAssessWs,
@@ -1633,8 +1661,8 @@ function viewHome(v) {
       <div class="strip gold">
         <span class="ic">${IC(ICONS.spark,26)}</span>
         <div style="flex:1"><b>${esc(S.updates[0]?.title || 'アプリの使い方')}</b>
-          <div class="muted" style="margin-top:2px">アプリに更新があります。使い方をご確認ください。</div></div>
-        <button class="btn ghost" data-go="manual">使い方を見る</button>
+          <div class="muted" style="margin-top:2px">新しい機能があります。画面の上で場所を示しながら案内します。</div></div>
+        <button class="btn ghost" data-go="navi">機能ナビを開く</button>
       </div>` : ''}
 
     ${asHomeStrip()}
@@ -1833,11 +1861,13 @@ async function hydrateImages(scope) {
 }
 
 async function markRead(id) {
+  if (T.on) return;   // 案内で開いただけの方針は「読んだ」にしない
   if (S.reads.has(id)) return;
   S.reads.add(id);
   try { await sbUpsert('kk_reads', [{ user_email:S.me.email, section_id:id, read_at:new Date().toISOString() }], 'user_email,section_id'); } catch {}
 }
 async function log(action, sectionId, detail) {
+  if (T.on) return;
   try { await sbPost('kk_access_log', [{ user_email:S.me.email, user_name:S.me.full_name||'', section_id:sectionId||null, action, detail:detail||null }]); } catch {}
 }
 
@@ -2076,7 +2106,8 @@ async function viewManual(v) {
             <div style="font-family:var(--disp);font-weight:700">${esc(u.title)}</div>
             ${u.body?`<div class="muted" style="margin-top:4px;line-height:1.8">${esc(u.body)}</div>`:''}
           </div>
-          ${S.editor?`<button class="btn ghost" style="padding:4px 10px;font-size:11.5px;height:fit-content" data-delupd="${u.id}">削除</button>`:''}
+          ${toursOf(u).length?`<button class="btn ghost sm" style="height:fit-content" data-tour="${toursOf(u).map(t=>t.id).join(',')}">案内を見る</button>`:''}
+          ${S.editor&&u.id?`<button class="btn ghost" style="padding:4px 10px;font-size:11.5px;height:fit-content" data-delupd="${u.id}">削除</button>`:''}
         </div>`).join('')
         : '<p class="muted" style="margin:0">まだ更新はありません。</p>'}
     </div>
@@ -2085,13 +2116,14 @@ async function viewManual(v) {
     <div class="card" style="border-left:3px solid var(--brass)">
       <div class="eyebrow">【社長・総務】更新のお知らせを追加</div>
       <p class="muted" style="margin:0 0 12px">
-        機能を追加したときにここへ1行入れると、全社員の「使い方」に新着マークが付きます。HTMLの差し替えは不要です。
+        機能を追加したときにここへ1行入れると、全社員が次に開いたとき「新しくなったこと」に表示されます。画面を選ぶと、その場所までの案内も付きます。HTMLの差し替えは不要です。
       </p>
       <div class="grid2">
         <div class="field"><label>バージョン</label><input type="text" id="uver" placeholder="例：1.1"></div>
         <div class="field"><label>見出し</label><input type="text" id="utitle" placeholder="例：訂正票を印刷できるようにしました"></div>
       </div>
       <div class="field"><label>補足（任意）</label><input type="text" id="ubody" placeholder="使い方の説明"></div>
+      <div class="field"><label>案内する画面（任意）</label><select id="unav"><option value="">案内なし（お知らせだけ）</option>${Object.entries(NAV_PLACES).map(([k,p])=>`<option value="${k}">${p.l}</option>`).join('')}</select></div>
       <button class="btn" id="addupd">お知らせを追加</button>
     </div>` : ''}`;
 
@@ -2100,21 +2132,15 @@ async function viewManual(v) {
     $('#addupd').onclick = addUpdate;
     v.querySelectorAll('[data-delupd]').forEach(b => b.onclick = () => delUpdate(b.dataset.delupd));
   }
+  bindTours(v);
 
-  // 既読にする＝新着マークを消す
-  const ver = latestVer();
-  if (ver !== S.seenVer) {
-    S.seenVer = ver;
-    updateManualBadge();
-    try { await sbUpsert('kk_manual_seen', [{ user_email:S.me.email, version:ver, seen_at:new Date().toISOString() }], 'user_email'); } catch {}
-  }
 }
 
 async function addUpdate() {
   const version = $('#uver').value.trim(), title = $('#utitle').value.trim();
   if (!version || !title) return toast('バージョンと見出しを入れてください');
   try {
-    await sbPost('kk_app_updates', [{ version, title, body:$('#ubody').value.trim()||null, created_by:S.me.email }]);
+    await sbPost('kk_app_updates', [{ version, title, body:$('#ubody').value.trim()||null, nav:$('#unav').value||null, created_by:S.me.email }]);
     await loadAll(); go('manual'); toast('お知らせを追加しました');
   } catch (e) { toast('追加できませんでした'); }
 }
@@ -5560,6 +5586,251 @@ ${c.type === 'new' ? `【方針名】${c.title || '（未定）'}` : `【対象�
     asTouch(); toast('文案を整えました');
   } catch (e) { toast(asAiErrMsg(e)); }
   AS.busy = false; asNextRender(v);
+}
+
+/* ============================================================
+   機能ナビ
+   ・新しい機能が出たあと最初に開いたとき「新しくなったこと」を出す
+   ・画面を実際に移動しながら、使う場所を枠で示して案内する
+   機能を足したら TOURS に1つ、BUILTIN に1行加える。
+   ============================================================ */
+const BUILTIN = [
+  { version:'3.3', released_at:'2026-12-29', title:'機能ナビができました',
+    body:'新しい機能や使いたい機能を、画面の上で場所を示しながら案内します。左メニューの「機能ナビ」からいつでも見られます。' }
+];
+const verNum = v => String(v || '0').split('.').reduce((n, x, i) => n + (parseInt(x, 10) || 0) / Math.pow(1000, i), 0);
+function withBuiltin(list) {
+  const add = BUILTIN.filter(b => !list.some(u => u.version === b.version));
+  return [...list, ...add].sort((a, b) => verNum(b.version) - verNum(a.version));
+}
+function newUpdates() {
+  if (!S.seenVer) return S.updates.slice(0, 3);
+  return S.updates.filter(u => verNum(u.version) > verNum(S.seenVer));
+}
+async function markNewsSeen() {
+  const ver = latestVer();
+  if (ver === S.seenVer) return;
+  S.seenVer = ver; updateManualBadge();
+  try { await sbUpsert('kk_manual_seen', [{ user_email:S.me.email, version:ver, seen_at:new Date().toISOString() }], 'user_email'); } catch {}
+}
+
+/* 案内で使う方針を、その機能が実際に出ている章から選ぶ */
+const polTabs = () => S.tabs.filter(t => t.source !== 'rules' && !t.paper && S.sections.filter(x => x.tab_id === t.id).length === 1);
+const secOf = t => S.sections.find(x => x.tab_id === t.id);
+function polWith(test) {
+  const t = polTabs().find(t => { const s = secOf(t); return s.level === 1 && test(t, s); });
+  return t ? ['sec', secOf(t).id] : null;
+}
+const anyPol = () => polWith(t => paperFor(t.title)) || polWith(() => true);
+const fixTab = () => { const t = S.tabs.find(t => fixesFor(t.title).length); return t ? ['tab', t.id] : null; };
+
+/* go=移動先（null なら今の画面のまま） sel=枠で示す場所 rail=左メニューの中 */
+const TOURS = [
+  { id:'navi', ver:'3.3', g:'はじめに', t:'機能ナビの使い方', d:'新機能や使いたい機能を、この案内で探す', steps:[
+    { go:['navi'], rail:1, sel:'#nav-navi', t:'ここから開きます', b:'左メニューの「機能ナビ」です。新しい機能があるときは「新」の印が付きます。' },
+    { go:['navi'], sel:'#nvq', t:'やりたいことを入れる', b:'「検索」「実行」「AI」のように入れると、合う機能だけに絞られます。「案内する」を押すと、使う場所まで連れていきます。' } ] },
+  { id:'study', ver:'3.2', g:'勉強会', t:'用語集勉強会', d:'予習・事後テスト・実行宣言・30日後のふりかえり', steps:[
+    { go:['study'], rail:1, sel:'#nav-study', t:'用語集勉強会はここ', b:'やることが残っていると、右側に件数が出ます。' },
+    { go:['study'], sel:'#view .sectitle', t:'今月の勉強会のページ', b:'上から順に、予習、当日、事後テスト、実行宣言と進めます。実行宣言は全員必須です。' } ] },
+  { id:'why', ver:'3.2', g:'方針を読む', t:'「なぜやるのか」欄', d:'方針の背景にある考え方を用語集で確かめる',
+    when:() => !!polWith((t, s) => whyTerms(t.title, s.body_text).length), steps:[
+    { go:() => polWith((t, s) => whyTerms(t.title, s.body_text).length), sel:'#whybox', t:'方針の背景がわかります', b:'その方針に関わる用語集の言葉が並びます。言葉を押すと、意味がその場で開きます。' } ] },
+  { id:'pdca', ver:'3.1', g:'実行する', t:'実行指示（PDCA）', d:'方針ごとに、だれが・いつまでに・何をするかを決めて報告する', when:() => !!anyPol(), steps:[
+    { go:() => anyPol(), sel:'#actbox', t:'方針ページの下にあります', b:() => canPlan() ? '「＋ 実行指示を追加」から、責任者・期限・完了基準を決めます。先に本文の文を選んでおくと、原文が自動で入ります。' : '自分が担当の実行指示には、ここから実行報告を入れます。' },
+    { go:['actions'], rail:1, sel:'#nav-actions', t:'全方針の指示をまとめて見る', b:'左メニューの「実行管理（PDCA）」です。期限切れの件数もここに出ます。' },
+    { go:['actions'], sel:'.alfilter', t:'自分の担当だけに絞る', b:'「自分の担当だけ」にチェックを入れると、自分がやることだけになります。' } ] },
+  { id:'fix', ver:'3.0', g:'紙の手帳を直す', t:'紙面から変わった箇所', d:'印刷したあとに変わった内容を赤い帯で知る', when:() => !!fixTab(), steps:[
+    { go:fixTab, rail:1, sel:'.tab.on', t:'「訂正」の印が目印です', b:'印刷したあとに内容が変わった章には、赤い「訂正」の印が付きます。' },
+    { go:fixTab, sel:'.fixbanner', t:'変更前と変更後が並びます', b:'赤字の内容が最新です。お手元の手帳も書き換えてください。' } ] },
+  { id:'rules', ver:'2.9', g:'方針を読む', t:'全社ルール', d:'勤怠・経費・直行直帰・宿舎などのルールを確認する', when:() => (S.ruleTabs || []).length > 0, steps:[
+    { go:['rules'], rail:1, sel:'#nav-rules', t:'全社ルールはここ', b:'原本を直すと自動で反映されるので、いつも最新のルールが読めます。' } ] },
+  { id:'paper', ver:'2.8', g:'方針を読む', t:'紙と同じ紙面で読む', d:'紙面とテキストを切り替える', when:() => !!polWith(t => paperFor(t.title)), steps:[
+    { go:() => polWith(t => paperFor(t.title)), sel:'#viewsw', t:'ここで切り替えます', b:'「紙面で見る」は印刷した手帳と同じページです。「テキストで読む」にすると、言葉の意味を押して調べられます。' } ] },
+  { id:'apps', ver:'2.7', g:'実行する', t:'方針から関連アプリを開く', d:'方針を実行するためのアプリへ直接移る', when:() => !!polWith((t, s) => linksFor(secTitles(s)).length), steps:[
+    { go:() => polWith((t, s) => linksFor(secTitles(s)).length), sel:'.relapps', t:'この方針を実行するアプリ', b:'カードを押すと、日報や商談パイプラインなどのアプリが開きます。' } ] },
+  { id:'search', g:'はじめに', t:'言葉で検索する', d:'見出しと本文の両方から探す', when:() => innerWidth > 640, steps:[
+    { sel:'#searchbox', t:'思いついた言葉を入れるだけ', b:'「経費」「直行直帰」のように入れると、方針・全社ルール・用語集からまとめて探します。' } ] },
+  { id:'ai', g:'はじめに', t:'社長AIに相談する', d:'迷ったときに、経営計画書をもとに答えてもらう', steps:[
+    { go:['home'], sel:'#fab', t:'右下のボタンを押します', b:'迷っていることをそのまま書いてください。根拠になった方針も一緒に表示されます。' } ] },
+  { id:'corr', g:'紙の手帳を直す', t:'訂正票', d:'手帳のどこを直すかを確認し、直したら報告する', steps:[
+    { go:['corr'], rail:1, sel:'#nav-corr', t:'訂正票はここ', b:'まだ直していない件数が出ます。' },
+    { go:['corr'], sel:'#view .sectitle', t:'直したらボタンを押す', b:'手帳を書き換えたら、訂正票のボタンで報告します。押すと反映済みになります。' } ] },
+  { id:'quiz', g:'学ぶ', t:'理解度チェックとケーススタディ', d:'方針を読んだあと、問題で確かめる', when:() => !!anyPol(), steps:[
+    { go:anyPol, sel:'.learn', t:'方針ページの下にあります', b:'理解度チェックは3問です。ケーススタディは、現場で起こりそうな場面で考えます。' } ] },
+  { id:'memo', g:'学ぶ', t:'自分のメモ', d:'自分の仕事でどう実行するかを書き留める', when:() => !!anyPol(), steps:[
+    { go:anyPol, sel:'.memo', t:'方針ごとに書けます', b:'メモは自分だけに表示されます。書いたら「メモを保存」を押してください。' },
+    { go:['notes'], rail:1, sel:'#nav-notes', t:'あとからまとめて見返す', b:'書いたメモは、左メニューの「自分のメモ」に並びます。' } ] },
+  { id:'yougo', g:'方針を読む', t:'アースコム用語集', d:'言葉の意味を五十音から引く', steps:[
+    { go:['yougo'], rail:1, sel:'#nav-yougo', t:'用語集はここ', b:'五十音から探せます。方針の本文にある点線の言葉も、押すと意味が開きます。' } ] },
+  { id:'assess', g:'幹部・管理', t:'方針アセスメント', d:'半期ごとに方針を振り返る（幹部のみ）', when:() => !!AS.ok, steps:[
+    { go:['assess'], rail:1, sel:'#nav-assess', t:'方針アセスメントはここ', b:'担当する方針を選んで、半期の振り返りを入力します。' } ] },
+  { id:'admin', g:'幹部・管理', t:'管理画面', d:'訂正票の発行や、方針と関連アプリの設定（社長・総務のみ）', when:() => S.editor && innerWidth > 860, steps:[
+    { go:['admin'], sel:'#btn-admin', t:'右上の「管理」から開きます', b:'訂正票の発行、手帳のページ番号、方針と関連アプリの設定ができます。' } ] }
+];
+/* 「更新のお知らせを追加」で選べる案内先 */
+const NAV_PLACES = {
+  home:{ l:'ダッシュボード', id:'#nav-home' }, corr:{ l:'訂正票', id:'#nav-corr' }, actions:{ l:'実行管理（PDCA）', id:'#nav-actions' },
+  study:{ l:'用語集勉強会', id:'#nav-study' }, rules:{ l:'全社ルール', id:'#nav-rules' }, yougo:{ l:'アースコム用語集', id:'#nav-yougo' },
+  notes:{ l:'自分のメモ', id:'#nav-notes' }, learn:{ l:'学習の記録', id:'#nav-learn' }, navi:{ l:'機能ナビ', id:'#nav-navi' }, manual:{ l:'使い方', id:'#nav-manual' }
+};
+const canTour = t => { try { return !t.when || t.when(); } catch { return false; } };
+/** その更新に対応する案内。TOURS に無ければ、お知らせに登録された画面へ案内する */
+function toursOf(u) {
+  const own = TOURS.filter(t => t.ver === u.version && canTour(t));
+  if (own.length) return own;
+  const p = Object.hasOwn(NAV_PLACES, u.nav || '') ? NAV_PLACES[u.nav] : null;
+  return p ? [{ id:'u:' + u.version, t:u.title, steps:[
+    { go:[u.nav], rail:1, sel:p.id, t:u.title, b:`左メニューの「${p.l}」から使えます。` },
+    { go:[u.nav], sel:'#view .sectitle, #view .aitoday', t:p.l, b:u.body || 'この画面で使えます。' } ] }] : [];
+}
+function findTour(id) { return TOURS.find(t => t.id === id) || S.updates.flatMap(toursOf).find(t => t.id === id); }
+function bindTours(scope) {
+  scope.querySelectorAll('[data-tour]').forEach(b => b.onclick = () => startTour(b.dataset.tour.split(',')));
+}
+
+/* ---------- 案内の動き ---------- */
+const T = { on:false, steps:[], i:0, el:null, iv:0, run:0, from:null, news:false };
+function startTour(ids, news = false) {
+  const list = ids.map(findTour).filter(t => t && canTour(t));
+  if (!list.length) return toast('この案内は、いまの画面では使えません');
+  closeNews(); closeTerm(); closeChat();
+  T.steps = list.flatMap(t => t.steps.map(s => ({ ...s, tour:t.t })));
+  T.i = 0; T.on = true; T.news = news; T.from = { ...S.route };
+  document.body.classList.add('touring');
+  showStep();
+}
+async function showStep() {
+  const st = T.steps[T.i], run = ++T.run;
+  clearInterval(T.iv); T.el = null; $('#tourspot').style.display = 'none';
+  const dest = typeof st.go === 'function' ? st.go() : st.go;
+  if (dest && !(S.route.name === dest[0] && String(S.route.arg ?? '') === String(dest[1] ?? ''))) go(dest[0], dest[1]);
+  $('#rail').classList.toggle('open', !!st.rail);
+  drawCard(st);
+  for (let k = 0; k < 40; k++) {            // 画面が出そろうまで最大4秒待つ
+    const el = [...document.querySelectorAll(st.sel)].find(e => e.getClientRects().length);
+    if (el) { T.el = el; break; }
+    await new Promise(r => setTimeout(r, 100));
+    if (run !== T.run || !T.on) return;
+  }
+  if (st.rail && innerWidth <= 860) await new Promise(r => setTimeout(r, 240));
+  if (run !== T.run || !T.on) return;
+  if (T.el && T.el.id !== 'fab' && !T.el.closest('header')) {
+    const tall = T.el.getBoundingClientRect().height > innerHeight * .45;
+    T.el.scrollIntoView({ block: tall ? 'start' : 'center' });
+    if (tall && !st.rail) window.scrollBy(0, -90);
+  }
+  placeTour();
+  T.iv = setInterval(placeTour, 150);       // 紙面の読み込みなどで位置がずれても追いかける
+}
+function drawCard(st) {
+  const last = T.i === T.steps.length - 1, c = $('#tourcard');
+  c.innerHTML = `<div class="tc-k">${esc(st.tour)}　${T.i + 1}／${T.steps.length}</div>
+    <h3>${esc(st.t)}</h3><p>${esc(typeof st.b === 'function' ? st.b() : st.b)}</p>
+    <div class="tc-b">${T.i ? '<button class="btn ghost" id="tc-prev">戻る</button>' : ''}
+      <button class="btn" id="tc-next">${last ? 'この画面で使う' : '次へ'}</button>
+      <button class="tourx" id="tc-end">${last ? '元の画面に戻る' : '案内を終わる'}</button></div>`;
+  if ($('#tc-prev')) $('#tc-prev').onclick = () => moveTour(-1);
+  $('#tc-next').onclick = () => last ? endTour(true, true) : moveTour(1);
+  $('#tc-end').onclick = () => endTour(false, last);
+  c.focus({ preventScroll:true });
+  placeTour();
+}
+function moveTour(d) { T.i = Math.max(0, Math.min(T.steps.length - 1, T.i + d)); showStep(); }
+function placeTour() {
+  if (!T.on) return;
+  const c = $('#tourcard'), sp = $('#tourspot'), W = innerWidth, H = innerHeight, cw = c.offsetWidth, ch = c.offsetHeight, m = 12;
+  const put = (x, y) => { c.style.left = Math.max(m, Math.min(W - cw - m, x)) + 'px'; c.style.top = Math.max(m, Math.min(H - ch - m, y)) + 'px'; };
+  if (!T.el || !T.el.isConnected) {
+    const st = T.steps[T.i], again = T.el && [...document.querySelectorAll(st.sel)].find(e => e.getClientRects().length);
+    T.el = again || null;
+    if (!T.el) { sp.style.display = 'none'; $('#tourblock').style.background = 'rgba(10,20,40,.5)'; return put((W - cw) / 2, (H - ch) / 2); }
+  }
+  $('#tourblock').style.background = '';
+  const r = T.el.getBoundingClientRect(), p = 6;
+  const x1 = Math.max(4, r.left - p), y1 = Math.max(4, r.top - p), x2 = Math.min(W - 4, r.right + p);
+  let y2 = Math.min(H - 4, r.bottom + p);
+  const side = x2 + m + cw <= W - m;
+  if (!side && y2 + m + ch > H - m && y1 - m - ch < m) y2 = Math.max(y1 + 60, H - ch - m * 2);   // 大きい対象は、説明と重ならない分だけ囲む
+  Object.assign(sp.style, { display:'block', left:x1 + 'px', top:y1 + 'px', width:Math.max(0, x2 - x1) + 'px', height:Math.max(0, y2 - y1) + 'px' });
+  if (y2 + m + ch <= H - m) put(x1, y2 + m);
+  else if (y1 - m - ch >= m) put(x1, y1 - m - ch);
+  else if (side) put(x2 + m, y1);
+  else put((W - cw) / 2, H - ch - m);
+}
+function endTour(stay, done) {
+  const cur = { ...S.route }, back = T.from, news = T.news;
+  clearInterval(T.iv); T.run++; T.on = false; T.el = null;
+  document.body.classList.remove('touring');
+  $('#tourspot').style.display = 'none'; $('#rail').classList.remove('open');
+  if (news && done) markNewsSeen();
+  if (!stay) return go(back.name, back.arg);
+  if (cur.name === 'sec') { markRead(cur.arg); log('view', cur.arg); }   // このまま読む場合は、ふだんどおり記録する
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !T.on) return closeNews(true);
+  if (!T.on) return;
+  if (e.key === 'Escape') endTour(false, false);
+  else if (e.key === 'ArrowRight' && T.i < T.steps.length - 1) moveTour(1);
+  else if (e.key === 'ArrowLeft' && T.i) moveTour(-1);
+});
+
+/* ---------- 開いたときの「新しくなったこと」 ---------- */
+const newsKey = () => 'kk_news_later_' + (S.me?.email || '');
+function closeNews(later) {
+  const b = $('#newsbox'); if (!b) return;
+  if (later) lsSet(newsKey(), { v:latestVer(), d:todayStr() });
+  b.remove();
+}
+function showNews() {
+  const list = newUpdates(), later = lsGet(newsKey(), null);
+  if (!list.length || T.on || $('#newsbox') || (later && later.v === latestVer() && later.d === todayStr())) return;
+  const ids = list.flatMap(u => toursOf(u).map(t => t.id)), b = document.createElement('div');
+  b.id = 'newsbox';
+  b.innerHTML = `<div class="nb" role="dialog" aria-label="新しくなったこと" tabindex="-1">
+    <h2>新しくなったこと</h2>
+    <p class="muted" style="margin:0 0 6px">使う場所まで、画面の上で案内します。</p>
+    ${list.map(u => updateRow(u, false)).join('')}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px">
+      ${ids.length ? '<button class="btn" id="nb-all">順番に案内を見る</button>' : ''}
+      <button class="btn ghost" id="nb-ok">確認しました</button>
+      <button class="tourx" id="nb-later">今日はあとで</button></div></div>`;
+  document.body.appendChild(b);
+  if ($('#nb-all')) $('#nb-all').onclick = () => startTour(ids, true);
+  $('#nb-ok').onclick = () => { closeNews(); markNewsSeen().then(() => { if (S.route.name === 'home') route(); }); };
+  $('#nb-later').onclick = () => closeNews(true);
+  bindTours(b);
+  b.firstElementChild.focus();
+}
+function updateRow(u, isNew) {
+  const ids = toursOf(u).map(t => t.id).join(',');
+  return `<div class="nvrow"><div>${isNew ? '<span class="nvnew">新</span>' : ''}<b>${esc(u.title)}</b>
+    <div class="muted" style="margin-top:3px;line-height:1.75">${esc((u.body || '').split('。')[0])}${u.body ? '。' : ''}</div></div>
+    ${ids ? `<button class="btn ghost" data-tour="${esc(ids)}">案内する</button>` : ''}</div>`;
+}
+
+/* ---------- 機能ナビのページ ---------- */
+function viewNavi(v) {
+  const fresh = new Set(newUpdates().map(u => u.version));
+  v.innerHTML = `<div class="sectitle"><h2>機能ナビ</h2></div>
+    <p class="muted" style="margin:-8px 0 16px">「案内する」を押すと、その機能がある画面を開いて、使う場所を枠で示します。</p>
+    <div class="card"><h3 style="font-size:18px;margin-bottom:4px">新しくなったこと</h3>
+      ${S.updates.slice(0, 5).map(u => updateRow(u, fresh.has(u.version))).join('')}
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+        ${fresh.size ? '<button class="btn" id="nv-ok">新着をすべて確認しました</button>' : ''}
+        <button class="btn ghost" data-go="manual">すべての更新履歴と使い方</button></div></div>
+    <div class="card"><h3 style="font-size:18px;margin-bottom:10px">やりたいことから探す</h3>
+      <input id="nvq" type="search" placeholder="例：検索、実行、AI、メモ" autocomplete="off" aria-label="機能を探す">
+      <div id="nvlist"></div></div>`;
+  const draw = () => {
+    const q = $('#nvq').value.trim().toLowerCase(), hit = TOURS.filter(canTour).filter(t => !q || (t.t + t.d + t.g + t.steps.map(s => s.t).join('')).toLowerCase().includes(q));
+    $('#nvlist').innerHTML = [...new Set(hit.map(t => t.g))].map(g => `<h4 style="margin:20px 0 0;font-size:14px;color:var(--ink-3)">${esc(g)}</h4>
+      ${hit.filter(t => t.g === g).map(t => `<div class="nvrow"><div><b>${esc(t.t)}</b><div class="muted" style="margin-top:2px">${esc(t.d)}</div></div>
+        <button class="btn ghost" data-tour="${t.id}">案内する</button></div>`).join('')}`).join('') || '<p class="muted" style="margin:16px 0 0">合う機能がありません。別の言葉で探すか、右下の社長AIに聞いてください。</p>';
+    bindTours($('#nvlist'));
+  };
+  $('#nvq').oninput = draw; draw();
+  if ($('#nv-ok')) $('#nv-ok').onclick = () => markNewsSeen().then(() => viewNavi(v));
+  wire(v); bindTours(v);
 }
 
 boot();
