@@ -12,6 +12,8 @@
 <meta name="theme-color" content="#0D2545">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./ec-auth.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Barlow:wght@500;600;700&family=Zen+Kurenaido&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -829,9 +831,6 @@ const SEED=[
   {id:'a7',name:'内定者オンボーディング管理',tape:'内定',cat:'採用・人事',owner:'村田',
    desc:'内定者カルテと辞退リスクを可視化。27卒・28卒のコホート単位で管理します。',url:'',status:'公開中',perUse:18,build:600,
    howto:['卒年を選ぶ','面談内容をカルテに記録する','リスクが高い人から連絡する']},
-  {id:'a8',name:'EARTHCOM SUCCESS PLANNER',tape:'日次',cat:'経営管理',owner:'社長室',
-   desc:'朝と夕方の日次運用ツール。その日の狙いと結果を1本の流れで記録します。',url:'',status:'公開中',perUse:10,build:720,
-   scope:'限定',members:'丸林のみ',howto:['朝、今日の狙いを書く','日中、動いたことを追記する','夕方、結果を振り返る']},
   {id:'a9',name:'外勤スケジュール＆エリアマップ',tape:'外勤',cat:'営業支援',owner:'営業部',
    desc:'外勤予定を地図上に重ねて、訪問エリアの重複と空きを見つけます。',url:'',status:'準備中',perUse:15,build:0},
   {id:'a10',name:'引渡し遅延ゼロ（工程アラート）',tape:'工程',cat:'現場・工事',owner:'工事部',
@@ -895,17 +894,19 @@ const REGISTRY=[
   desc:'AIで日報を整理し、現場の情報を経営判断に集約します。',howto:['今日の日報を書く','AIの整理を確認する','提出する']},
  {id:'r-kankyo',file:'kankyo_seibi.html',name:'環境整備 本番点検',tape:'環境',cat:'経営管理',owner:'管理部',
   desc:'環境整備の本番点検をその場でチェック・記録します。',howto:['点検場所を選ぶ','項目をチェックする','結果を保存する']},
- {id:'r-mind-flow',file:'earthcom-mind-flow.html',name:'EARTHCOM MIND FLOW',tape:'MIND',cat:'経営管理',owner:'社長室',
-  desc:'マインドマップで考えを整理し、そのまま実行タスクとして管理します。',howto:['テーマを書き出す','枝をタスクにする','実行状況を確認する']},
  {id:'r-bank-brief',file:'bank-brief.html',name:'銀行説明スタジオ',tape:'銀行',cat:'経営管理',owner:'社長室',
   desc:'試算表・決算書・長期計画をAIで分析し、銀行訪問用の説明資料を作成します。',howto:['試算表・決算書を取り込む','分析結果を確認する','説明資料を出力する'],
   scope:'限定',members:'社長室'},
- {id:'r-success_planner',file:'success_planner.html',name:'MY SUCCESS PLANNER',alias:['EARTHCOM SUCCESS PLANNER'],tape:'日次',cat:'経営管理',owner:'社長室',
-  desc:'朝と夕方の日次運用ツール。その日の狙いと結果を1本の流れで記録します。',howto:['朝、今日の狙いを書く','日中、動いたことを追記する','夕方、結果を振り返る'],
-  scope:'限定',members:'丸林のみ'},
- {id:'r-manabi',file:'manabi-techo.html',name:'学びの検印帳',tape:'学び',cat:'経営管理',owner:'社長室',
-  desc:'インプット→アウトプット宣言→振り返りの流れで学びを記録します。',howto:['学んだことを記録する','実行することを宣言する','振り返る'],
-  scope:'限定',members:'丸林のみ'},
+ {id:'r-refort-perf',file:'refort-perf.html',name:'ReFort発電実績',tape:'実績',cat:'現場・工事',owner:'',
+  desc:'ReFort後の発電所について、工事前後の発電量や保証の達成状況を確認できます。',howto:['自社／お客様を選ぶ','発電所を選ぶ','工事前後の実績を確認する']},
+ {id:'r-claim',file:'claim-board.html',name:'クレームゼロ・ボード',tape:'品質',cat:'営業支援',owner:'',
+  desc:'クレームの記録・分析・再発防止を全社で共有します。',howto:['事例を確認する','再発防止策を見る','自分の仕事に当てはめる']},
+ {id:'r-secondary-hub',file:'secondary-hub.html',name:'セカンダリー物件ハブ',tape:'物件',cat:'営業支援',owner:'',
+  desc:'セカンダリー物件の情報を一元管理します。',howto:['物件を取り込む','内容を確認する','段階に合わせて資料を出す']},
+ {id:'r-revenue-os',url:'https://earthcom-revenue-os-hacnavb3cq-an.a.run.app/',name:'Revenue OS',tape:'REV',cat:'営業支援',owner:'荒井',
+  desc:'HubSpotの商談を、フェーズ別・担当者別・商品別に見える化します。商談の入力・修正はHubSpotで行います。',howto:['会社のGoogleアカウントでログインする','フェーズ別・担当者別に商談を確認する','直すところがあればHubSpotを更新する']},
+ {id:'r-yakuwari',url:'https://script.google.com/a/macros/earthcom-eco.jp/s/AKfycbxJu-_PBOpTpSAMORkY3L6S6x1Ggv5sPG8b7KoVrjvGRnkFJm-GYk_YKnLwCn2_34Tr/exec',name:'役割定義ボード',tape:'役割',cat:'経営管理',owner:'',
+  desc:'組織図と一人ひとりの役割定義・目標を確認し、実績を入力できます。',howto:['会社のGoogleアカウントで開く','自分の役割と目標を確認する','実績を入力する']},
  {id:'r-my-planner',file:'my-planner.html',name:'MY PLANNER',tape:'予定',cat:'経営管理',owner:'社長室',
   desc:'仕事とプライベートのタスクを分けて管理する個人プランナーです。',howto:['タスクを書く','仕事／プライベートを分ける','完了したらチェックする'],
   scope:'限定',members:'副社長のみ'},
@@ -916,16 +917,21 @@ const REGISTRY=[
   desc:'社員のログイン承認と、権限・利用できるアプリを設定します。',howto:['新しく登録された社員を確認する','権限を選ぶ','保存する'],
   scope:'限定',members:'管理者'}
 ];
+const PERSONAL_FILES=['success_planner.html','earthcom-mind-flow.html','manabi-techo.html','voice-log.html','anon-quest-world.html'];
 function mergeRegistry(){
   if(!Array.isArray(state.regSeen)) state.regSeen=[];
   const norm=t=>String(t||'').normalize('NFKC').replace(/[\s（）()｜|・\-＿_]/g,'').toLowerCase();
   const fileOf=u=>{try{return String(u||'').split('?')[0].split('#')[0].split('/').pop();}catch(e){return '';}};
   let changed=0;
+  /* 個人用アプリは社内の一覧に載せない（古い画面から保存されて戻っても、ここで外す） */
+  const before=state.apps.length;
+  state.apps=state.apps.filter(a=>!PERSONAL_FILES.includes(fileOf(a.url)));
+  changed+=before-state.apps.length;
   REGISTRY.forEach(r=>{
     if(state.regSeen.includes(r.id)) return;
-    const url=BASE_URL+r.file;
+    const url=r.url||BASE_URL+r.file;
     const names=[r.name,...(r.alias||[])].map(norm);
-    const hit=state.apps.find(a=>fileOf(a.url)===r.file)
+    const hit=state.apps.find(a=>r.file?fileOf(a.url)===r.file:a.url===url)
            || state.apps.find(a=>names.includes(norm(a.name)));
     if(hit){
       if(!hit.url){hit.url=url; if(hit.status==='準備中') hit.status='公開中'; changed++;}
@@ -985,10 +991,10 @@ async function loadAll(){
     sbLive=await sbVerify();
     if(sbLive){
       await sbConfigLoad(); await sbLoad(); await sbReqLoad();
-      if(!configFound) await sbConfigSave();   /* 初回だけ今の一覧を登録 */
+      if(!configFound){ sbLive=false; sbError='アプリ一覧を読み込めませんでした。画面を開き直してください。'; }
     }
   }
-  if(mergeRegistry()){ if(sbLive) await sbConfigSave(); try{await store.set(KEY_APPS,JSON.stringify(state),true);}catch(e){} }
+  if(mergeRegistry()){ if(sbLive&&configFound) await sbConfigSave(); try{await store.set(KEY_APPS,JSON.stringify(state),true);}catch(e){} }
   if(!Array.isArray(state.notices)) state.notices=[];
   if(state.keyVersion!==2){state.adminKey='earth2276';state.keyVersion=2;}
   state.apps.forEach(a=>{if(a.perUse===undefined) a.perUse=a.save?Math.max(5,Math.round(a.save/10)):15;});
@@ -1020,12 +1026,20 @@ function toast(t){document.getElementById('toastHost').innerHTML='<div class="to
 /* =========================================================
    計測：Supabase
    ========================================================= */
+/* ログイン中の社員として送る。1時間で切れる鍵は、送るたびに最新のものを使う */
+async function sbFetch(url,opt={}){
+  const {data}=await EC.supabase.auth.getSession();
+  const token=data&&data.session&&data.session.access_token;
+  if(!token){ location.reload(); throw new Error('ログインが切れました'); }
+  const r=await fetch(url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+token}});
+  return r;
+}
 function sbHeaders(){return{apikey:state.sb.key,Authorization:'Bearer '+state.sb.key,
   'Content-Type':'application/json',Prefer:'return=minimal'};}
 async function sbLoad(){
   try{
     const url=state.sb.url.replace(/\/+$/,'')+'/rest/v1/app_usage?select=app_id,user_name,dept,used_at&order=used_at.desc&limit=5000';
-    const r=await fetch(url,{headers:{apikey:state.sb.key,Authorization:'Bearer '+state.sb.key}});
+    const r=await sbFetch(url,{headers:{apikey:state.sb.key,Authorization:'Bearer '+state.sb.key}});
     if(!r.ok) throw new Error(r.status);
     const rows=await r.json();
     usage=rows.map(x=>({a:x.app_id,u:x.user_name||'未設定',d:x.dept||'',t:new Date(x.used_at).getTime(),s:'tag'}))
@@ -1035,7 +1049,7 @@ async function sbLoad(){
   finally{ updateSbStatus(); }
 }
 async function sbLog(a){
-  try{await fetch(state.sb.url.replace(/\/+$/,'')+'/rest/v1/app_usage',{method:'POST',headers:sbHeaders(),
+  try{await sbFetch(state.sb.url.replace(/\/+$/,'')+'/rest/v1/app_usage',{method:'POST',headers:sbHeaders(),
       body:JSON.stringify({app_id:a.id,app_name:a.name,user_name:me.name,dept:me.dept||''})}); return true;}
   catch(e){return false;}
 }
@@ -1046,7 +1060,7 @@ async function sbVerify(){
   const h={apikey:state.sb.key,Authorization:'Bearer '+state.sb.key};
   for(const t of ['app_usage','app_portal_config','app_requests']){
     try{
-      const r=await fetch(sbBase()+t+'?select=*&limit=1',{headers:h});
+      const r=await sbFetch(sbBase()+t+'?select=*&limit=1',{headers:h});
       if(!r.ok){
         sbError = r.status===404
           ? `テーブル「${t}」がありません。Supabaseで「テーブル作成SQLを見る」のSQLを実行してください。`
@@ -1056,14 +1070,14 @@ async function sbVerify(){
     }catch(e){ sbError='Supabaseに通信できません。URLを確認してください。'; return false; }
   }
   try{
-    const r=await fetch(sbBase()+'app_portal_config?on_conflict=id',{method:'POST',
+    const r=await sbFetch(sbBase()+'app_portal_config?on_conflict=id',{method:'POST',
       headers:{...h,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},
       body:JSON.stringify({id:99,data:{t:1}})});
     if(!r.ok){
       sbError=`書き込みができません（HTTP ${r.status}）。SQLの create policy "config write" を実行してください。`;
       return false;
     }
-    await fetch(sbBase()+'app_portal_config?id=eq.99',{method:'DELETE',headers:h});
+    await sbFetch(sbBase()+'app_portal_config?id=eq.99',{method:'DELETE',headers:h});
   }catch(e){ sbError='書き込みテストに失敗しました。'; return false; }
   return true;
 }
@@ -1071,7 +1085,7 @@ async function sbVerify(){
 async function sbConfigLoad(){
   configFound=false;
   try{
-    const r=await fetch(sbBase()+'app_portal_config?id=eq.1&select=data',
+    const r=await sbFetch(sbBase()+'app_portal_config?id=eq.1&select=data',
       {headers:{apikey:state.sb.key,Authorization:'Bearer '+state.sb.key}});
     if(!r.ok) throw new Error(r.status);
     const rows=await r.json();
@@ -1086,7 +1100,7 @@ async function sbConfigLoad(){
 async function sbConfigSave(){
   const {sb,...rest}=state;
   try{
-    const r=await fetch(sbBase()+'app_portal_config?on_conflict=id',{method:'POST',
+    const r=await sbFetch(sbBase()+'app_portal_config?on_conflict=id',{method:'POST',
       headers:{...sbHeaders(),Prefer:'resolution=merge-duplicates,return=minimal'},
       body:JSON.stringify({id:1,data:rest,updated_at:new Date().toISOString()})});
     return r.ok;
@@ -1095,7 +1109,7 @@ async function sbConfigSave(){
 /* --- 要望・不具合 --- */
 async function sbReqLoad(){
   try{
-    const r=await fetch(sbBase()+'app_requests?select=*&order=created_at.desc&limit=600',
+    const r=await sbFetch(sbBase()+'app_requests?select=*&order=created_at.desc&limit=600',
       {headers:{apikey:state.sb.key,Authorization:'Bearer '+state.sb.key}});
     if(!r.ok) throw new Error(r.status);
     reqs=(await r.json()).map(x=>({id:x.id,a:x.app_id,u:x.user_name,d:x.dept||'',
@@ -1107,17 +1121,17 @@ async function sbReqLoad(){
   }catch(e){ return false; }
 }
 async function sbReqInsert(r){
-  try{await fetch(sbBase()+'app_requests',{method:'POST',headers:sbHeaders(),
+  try{await sbFetch(sbBase()+'app_requests',{method:'POST',headers:sbHeaders(),
     body:JSON.stringify({id:r.id,app_id:r.a,user_name:r.u,dept:r.d,req_type:r.type,body:r.text,
       state:r.st,chatwork_task_id:r.task||null})});
     return true;}catch(e){return false;}
 }
 async function sbReqUpdate(id,patch){
-  try{await fetch(sbBase()+'app_requests?id=eq.'+encodeURIComponent(id),{method:'PATCH',
+  try{await sbFetch(sbBase()+'app_requests?id=eq.'+encodeURIComponent(id),{method:'PATCH',
     headers:sbHeaders(),body:JSON.stringify(patch)}); return true;}catch(e){return false;}
 }
 async function sbReqDelete(id){
-  try{await fetch(sbBase()+'app_requests?id=eq.'+encodeURIComponent(id),{method:'DELETE',
+  try{await sbFetch(sbBase()+'app_requests?id=eq.'+encodeURIComponent(id),{method:'DELETE',
     headers:sbHeaders()}); return true;}catch(e){return false;}
 }
 function updateSbStatus(){
@@ -1182,13 +1196,11 @@ alter table app_usage         enable row level security;
 alter table app_portal_config enable row level security;
 alter table app_requests      enable row level security;
 
-create policy "usage read"   on app_usage         for select to anon using (true);
-create policy "usage insert" on app_usage         for insert to anon with check (true);
-create policy "config read"  on app_portal_config for select to anon using (true);
-create policy "config write" on app_portal_config for all    to anon using (true) with check (true);
-create policy "req read"     on app_requests      for select to anon using (true);
-create policy "req write"    on app_requests      for all    to anon using (true) with check (true);`,
-  'このSQLを1回実行すれば準備完了です。社内利用を前提に、公開キーで読み書きできる設定にしています。実行後、この画面のURLとキーを入れて「接続して読み込む」を押してください。');
+-- ログインした有効な社員だけが読み書きできます
+create policy "社員のみ利用できる" on app_usage         for all to authenticated using (my_role() is not null) with check (my_role() is not null);
+create policy "社員のみ利用できる" on app_portal_config for all to authenticated using (my_role() is not null) with check (my_role() is not null);
+create policy "社員のみ利用できる" on app_requests      for all to authenticated using (my_role() is not null) with check (my_role() is not null);`,
+  'このSQLを1回実行すれば準備完了です。会社のGoogleアカウントでログインした社員だけが読み書きできる設定です。実行後、この画面のURLとキーを入れて「接続して読み込む」を押してください。');
 }
 function trackTag(id){
   const a=appById(id);
@@ -1451,7 +1463,7 @@ async function diagnose(){
   const h={apikey:state.sb.key,Authorization:'Bearer '+state.sb.key};
   for(const t of ['app_usage','app_portal_config','app_requests']){
     try{
-      const r=await fetch(base+t+'?select=*&limit=1',{headers:h});
+      const r=await sbFetch(base+t+'?select=*&limit=1',{headers:h});
       if(r.ok) out.push(`${t}：OK（読み取りできました）`);
       else{
         const txt=await r.text();
@@ -1464,11 +1476,11 @@ async function diagnose(){
   }
   out.push('');
   try{
-    const r=await fetch(base+'app_portal_config?on_conflict=id',{method:'POST',
+    const r=await sbFetch(base+'app_portal_config?on_conflict=id',{method:'POST',
       headers:{...h,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},
       body:JSON.stringify({id:99,data:{test:true}})});
     out.push(r.ok?'書き込みテスト：OK':`書き込みテスト：NG　HTTP ${r.status}（write ポリシーを確認してください）`);
-    if(r.ok) await fetch(base+'app_portal_config?id=eq.99',{method:'DELETE',headers:h});
+    if(r.ok) await sbFetch(base+'app_portal_config?id=eq.99',{method:'DELETE',headers:h});
   }catch(e){ out.push('書き込みテスト：NG　'+e.message); }
   showCode('接続の診断',out.join('\n'),'すべて OK になれば、全社で同じ一覧・同じ集計が見えるようになります。');
 }
@@ -2282,7 +2294,16 @@ function syncControls(){
   document.getElementById('wUserL').textContent=state.wUser.toLocaleString('ja-JP');
   document.getElementById('wDevL').textContent=state.wDev.toLocaleString('ja-JP');
 }
-(async function init(){await loadAll(); syncControls(); applyLockUI(); render();})();
+(async function init(){
+  if(!window.EC){
+    document.body.innerHTML='<p style="padding:48px 24px;text-align:center;line-height:2">ログイン画面を読み込めませんでした。<br>通信を確認して、画面を開き直してください。</p>';
+    return;
+  }
+  const user=await EC.guard({allow:['admin','manager','sales','field','viewer']});
+  await loadAll();
+  if(!me.name&&user.full_name){ me={name:user.full_name,dept:me.dept||user.dept_name||''}; saveMe(); }
+  syncControls(); applyLockUI(); render();
+})();
 </script>
 </body>
 </html>
