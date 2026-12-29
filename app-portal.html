@@ -472,6 +472,34 @@ pre.code{background:#081A33;color:#D6E2E9;padding:14px;border-radius:8px;font-fa
   .topbar-in{gap:8px 6px} .brand{gap:8px} .brand-mark{width:42px;height:32px} .brand-name{font-size:17px}
   .iconbtn{width:38px;height:38px} .navbtns button{height:38px;padding:0 11px} .avatar{width:36px;height:36px;font-size:15px} .userchip{padding:2px} }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* 機能ナビ（画面の上で場所を示しながら案内する） */
+#tourblock{position:fixed;inset:0;z-index:9600;display:none}
+#tourspot{position:fixed;z-index:9601;display:none;border-radius:10px;border:3px solid var(--amber);box-shadow:0 0 0 9999px rgba(10,20,40,.62);pointer-events:none}
+#tourcard{position:fixed;z-index:9602;display:none;width:360px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;background:#fff;border-radius:14px;padding:18px 20px 16px;box-shadow:0 18px 50px rgba(0,0,0,.35);outline:none}
+body.touring #tourblock,body.touring #tourcard{display:block}
+#tourcard .tc-k{font-size:12px;color:var(--muted);font-weight:700}
+#tourcard h3{font-size:18px;line-height:1.45;margin:4px 0 8px}
+#tourcard p{font-size:14.5px;line-height:1.85;margin:0;color:var(--ink-2)}
+#tourcard .tc-b{display:flex;gap:8px;margin-top:16px;align-items:center;flex-wrap:wrap}
+#tourcard .btn{min-height:42px}
+.tourx{background:none;border:0;color:var(--muted);font-size:13px;text-decoration:underline;padding:10px 4px;margin-left:auto;cursor:pointer}
+#newsbox{position:fixed;inset:0;z-index:9500;background:rgba(10,20,40,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+#newsbox .nb{background:#fff;border-radius:16px;width:560px;max-width:100%;max-height:calc(100vh - 32px);overflow:auto;padding:24px;outline:none}
+#newsbox h2{font-size:22px;line-height:1.4;margin:0 0 6px}
+.nvrow{display:flex;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line-2)}
+.nvrow>div{flex:1;min-width:0}
+.nvrow b{font-size:15px;line-height:1.5}
+.nvrow .btn{flex-shrink:0}
+.nvnew{display:inline-block;background:var(--rust);color:#fff;font-size:11px;font-weight:700;border-radius:4px;padding:1px 7px;margin-right:7px}
+#nvq{width:100%;font-size:16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fff}
+@media(max-width:640px){.nvrow{flex-wrap:wrap}.nvrow>div{flex-basis:100%}#newsbox .nb{padding:20px 18px}}
+#tourcard h3,#newsbox h2,#newsbox h4{color:var(--ink)}
+#newsbox .muted{color:var(--muted);font-size:13px}
+.guidebtn{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 14px;border-radius:9px;color:#fff;border:1px solid rgba(255,255,255,.35);font-weight:700;font-size:14px;white-space:nowrap;flex:none;position:relative}
+.guidebtn:hover{background:rgba(255,255,255,.1)} .guidebtn .ic{width:21px;height:21px}
+.guidebtn i{position:absolute;top:-5px;right:-5px;font-style:normal;background:#E5484D;color:#fff;font-size:11px;line-height:18px;height:18px;padding:0 6px;border-radius:9px}
+@media(max-width:900px){.guidebtn{padding:0;width:42px;justify-content:center}.guidebtn span{display:none}}
+@media(max-width:480px){.guidebtn{width:38px;height:38px}.topbar-in{gap:8px 4px}.brand{gap:6px}.navbtns:has(#tabAdmin[hidden]){display:none}}
 </style>
 </head>
 <body>
@@ -504,6 +532,7 @@ pre.code{background:#081A33;color:#D6E2E9;padding:14px;border-radius:8px;font-fa
       <button id="tabUse" class="nav-use" role="tab" aria-selected="true" onclick="setTab('use')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g fill="currentColor" stroke="none"><rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"/></g></svg><span>アプリを使う</span></button>
       <button id="tabAdmin" class="nav-admin" role="tab" aria-selected="false" onclick="setTab('admin')" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-7M10 20V5M15 20v-10M20 20V8" stroke-width="2.8"/></svg><span>活用状況</span><span id="navPip"></span></button>
     </nav>
+    <button class="guidebtn" id="guideBtn" onclick="openGuide()" aria-label="機能ナビ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg><span>機能ナビ</span><i id="guideNew" hidden>新</i></button>
     <button class="iconbtn" id="bellBtn" onclick="openNotices()" aria-label="お知らせ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg><span id="bellPip"></span></button>
     <button class="iconbtn" id="lockBtn" onclick="lockClick()"></button>
     <button class="userchip" id="whoBtn" onclick="askName()"></button>
@@ -767,6 +796,7 @@ pre.code{background:#081A33;color:#D6E2E9;padding:14px;border-radius:8px;font-fa
 
 <div id="modalHost"></div>
 <div id="toastHost"></div>
+<div id="tourblock"></div><div id="tourspot"></div><div id="tourcard" role="dialog" aria-live="polite" tabindex="-1"></div>
 
 <script>
 /* =========================================================
@@ -1601,10 +1631,10 @@ function renderCards(s,m){
     const head=`<div class="ac-top">${appLogoHtml(a,48)}
         <div class="ac-title"><h3>${esc(a.name)}</h3><div class="ac-meta">${esc(a.cat)}　/　${esc(a.owner||'担当未設定')}</div></div></div>`;
     const cls=`appcard ${a.status!=='公開中'?'off':''} ${ltd?'ltd':''} ${nw||up?'fresh':''}`;
-    if(viewMode==='list') return `<article class="${cls}">${star}${head}
+    if(viewMode==='list') return `<article class="${cls}" data-app="${esc(a.id)}">${star}${head}
       <div class="ac-mid"><div class="ac-tags">${tags}</div><p class="ac-desc">${esc(a.desc)}</p>${links}</div>
       <div class="ac-foot">${use}${openButton(a)}</div></article>`;
-    return `<article class="${cls}">${star}${head}
+    return `<article class="${cls}" data-app="${esc(a.id)}">${star}${head}
       <div class="ac-tags">${tags}</div>
       <p class="ac-desc">${esc(a.desc)}</p>
       ${up&&a.changelog?`<div class="ac-news">${esc(a.changelog)}</div>`:''}
@@ -2294,6 +2324,215 @@ function syncControls(){
   document.getElementById('wUserL').textContent=state.wUser.toLocaleString('ja-JP');
   document.getElementById('wDevL').textContent=state.wDev.toLocaleString('ja-JP');
 }
+
+/* =========================================================
+   機能ナビ
+   ・新しい機能やアプリが増えたあと、最初に開いたとき「新しくなったこと」を出す
+   ・使う場所を枠で示しながら案内する
+   この画面に機能を足したら GUIDES に1つ、GUIDE_NEWS に1行加える。
+   アプリの追加・更新は、登録するだけで自動で案内に載る。
+   ========================================================= */
+const GUIDE_NEWS=[
+  {v:2,t:'機能ナビができました',b:'使いたい機能や新しいアプリを、画面の上で場所を示しながら案内します。',tour:'guide'}
+];
+const firstCard=q=>'#cards .appcard '+q;
+const isBoss=()=>!!(window.EC&&EC.me&&EC.me.role==='admin');
+const GUIDES=[
+  {id:'guide',g:'アプリを探す',t:'機能ナビ',d:'使い方に迷ったときに開く',steps:[
+    {sel:'#guideBtn',t:'いつでもここから開けます',b:'画面の上にあるボタンです。新しい機能やアプリが増えると「新」の印が付きます。'}]},
+  {id:'search',g:'アプリを探す',t:'業務の名前で検索する',d:'アプリ名がわからなくても探せる',steps:[
+    {sel:'.search',t:'やりたい仕事を入れる',b:'「見積」「日報」「名刺」のように入れると、合うアプリだけに絞られます。'}]},
+  {id:'group',g:'アプリを探す',t:'種類で絞り込む',d:'売る・つくる・経営する・人を育てる',steps:[
+    {sel:'#catChips',t:'種類のボタンを押す',b:'「新着・更新」を押すと、最近増えたアプリや変わったアプリだけになります。'}]},
+  {id:'rank',g:'アプリを探す',t:'人気ランキング',d:'社内でよく使われているアプリを知る',steps:[
+    {sel:'#rankList',t:'今月よく使われている順です',b:'アプリの名前を押すと、そのまま開けます。'}]},
+  {id:'howto',g:'アプリを使う',t:'アプリの使い方を見る',d:'開く前に3ステップで確認する',steps:[
+    {sel:firstCard('.ac-links button'),t:'「使い方」を押します',b:'そのアプリの使い方が短く表示されます。'},
+    {sel:firstCard('.ac-foot'),t:'「開く」で始めます',b:'アプリは新しい画面で開きます。'}]},
+  {id:'fav',g:'アプリを使う',t:'お気に入りに入れる',d:'よく使うアプリをすぐ開けるようにする',steps:[
+    {sel:firstCard('.star'),t:'星を押すと登録されます',b:'もう一度押すと外れます。'},
+    {sel:'#catChips .tabbtn:nth-child(6)',t:'「お気に入り」で絞り込む',b:'星を付けたアプリだけが並びます。'}]},
+  {id:'req',g:'アプリを使う',t:'改善の要望や不具合を伝える',d:'使いにくいところを知らせる',steps:[
+    {sel:firstCard('.ac-links button:nth-child(2)'),t:'「要望を出す」を押します',b:'どの画面で、何をしたとき、どうなってほしいかを書いて送ってください。'}]},
+  {id:'name',g:'自分の設定',t:'名前と部署を設定する',d:'自分の利用回数を正しく残す',steps:[
+    {sel:'#whoBtn',t:'右上の自分の印を押します',b:'名前と部署を入れると、自分がよく使うアプリが上に出るようになります。'}]},
+  {id:'bell',g:'自分の設定',t:'お知らせを見る',d:'アプリの追加やメンテナンスの予定',steps:[
+    {sel:'#bellBtn',t:'ベルを押すと一覧が出ます',b:'数字は、この1週間に出たお知らせの件数です。'}]},
+  {id:'key',g:'管理',t:'管理画面を開く',d:'限定公開のアプリと活用状況を見る',when:()=>isBoss()&&!unlocked,steps:[
+    {sel:'#lockBtn',t:'鍵の印を押します',b:'管理キーを入れると、限定公開のアプリと「活用状況」が表示されます。'}]},
+  {id:'stat',g:'管理',t:'活用状況を見る',d:'だれが、どのアプリを、何回使ったか',when:()=>unlocked,steps:[
+    {tab:'admin',sel:'#tabAdmin',t:'「活用状況」を開きます',b:'アプリ別・部署別・社員別の利用回数がわかります。'},
+    {tab:'admin',sel:'#reqList',t:'社員からの要望',b:'対応が終わったものは、ここで完了にします。'}]},
+  {id:'add',g:'管理',t:'アプリを追加する',d:'新しいアプリを社内アプリ盤に載せる',when:()=>unlocked,steps:[
+    {tab:'admin',sel:'button[onclick="openEditor()"]',t:'「アプリを追加」を押します',b:'名前、説明、URL、使い方を入れて保存します。社員には「新しくなったこと」として自動で案内されます。'}]}
+];
+const canTour=t=>{try{return !t.when||t.when();}catch(e){return false;}};
+/* アプリそのものへの案内（登録内容から自動で作る） */
+function appTour(id){
+  const a=appById(id); if(!visibleApp(a)||a.status!=='公開中') return null;
+  return {id:'app:'+id,t:'新しいアプリ',steps:[{sel:`#cards [data-app="${CSS.escape(id)}"]`,t:a.name,b:(isUpdated(a)&&a.changelog)||a.desc||'「開く」を押すと使えます。'}]};
+}
+const findTour=id=>id.startsWith('app:')?appTour(id.slice(4)):GUIDES.find(t=>t.id===id);
+function bindTours(scope){scope.querySelectorAll('[data-tour]').forEach(b=>b.onclick=()=>startTour(b.dataset.tour.split(',')));}
+/* 案内のあいだは、絞り込みを外して目的の場所が必ず見えるようにする */
+function guideView(t){
+  const q=document.getElementById('q');
+  if(tab===t&&filterGroup==='すべて'&&!q.value) return;
+  filterGroup='すべて'; q.value=''; lastQ=''; setTab(t);
+}
+
+/* ---------- 案内の動き ---------- */
+const qs = q => document.querySelector(q);
+const T = { on:false, steps:[], i:0, el:null, iv:0, run:0, from:null, news:false };
+function startTour(ids, news = false) {
+  const list = ids.map(findTour).filter(t => t && canTour(t));
+  if (!list.length) return toast('この案内は、いまの画面では使えません');
+  closeNews(); closeModal();
+  T.steps = list.flatMap(t => t.steps.map(s => ({ ...s, tour:t.t })));
+  T.i = 0; T.on = true; T.news = news; T.from = { tab, filterGroup, viewMode, q:document.getElementById('q').value, y:scrollY };
+  document.body.classList.add('touring');
+  showStep();
+}
+async function showStep() {
+  const st = T.steps[T.i], run = ++T.run;
+  clearInterval(T.iv); T.el = null; qs('#tourspot').style.display = 'none';
+  guideView(st.tab || 'use');
+  drawCard(st);
+  for (let k = 0; k < 40; k++) {            // 画面が出そろうまで最大4秒待つ
+    const el = [...document.querySelectorAll(st.sel)].find(e => e.getClientRects().length);
+    if (el) { T.el = el; break; }
+    await new Promise(r => setTimeout(r, 100));
+    if (run !== T.run || !T.on) return;
+  }
+  if (run !== T.run || !T.on) return;
+  if (T.el && !T.el.closest('header')) {
+    const tall = T.el.getBoundingClientRect().height > innerHeight * .45;
+    T.el.scrollIntoView({ block: tall ? 'start' : 'center' });
+    if (tall) window.scrollBy(0, -document.querySelector('.topbar').offsetHeight - 16);
+  }
+  placeTour();
+  T.iv = setInterval(placeTour, 150);       // 紙面の読み込みなどで位置がずれても追いかける
+}
+function drawCard(st) {
+  const last = T.i === T.steps.length - 1, c = qs('#tourcard');
+  c.innerHTML = `<div class="tc-k">${esc(st.tour)}　${T.i + 1}／${T.steps.length}</div>
+    <h3>${esc(st.t)}</h3><p>${esc(typeof st.b === 'function' ? st.b() : st.b)}</p>
+    <div class="tc-b">${T.i ? '<button class="btn ghost" id="tc-prev">戻る</button>' : ''}
+      <button class="btn" id="tc-next">${last ? 'この画面で使う' : '次へ'}</button>
+      <button class="tourx" id="tc-end">${last ? '元の画面に戻る' : '案内を終わる'}</button></div>`;
+  if (qs('#tc-prev')) qs('#tc-prev').onclick = () => moveTour(-1);
+  qs('#tc-next').onclick = () => last ? endTour(true, true) : moveTour(1);
+  qs('#tc-end').onclick = () => endTour(false, last);
+  c.focus({ preventScroll:true });
+  placeTour();
+}
+function moveTour(d) { T.i = Math.max(0, Math.min(T.steps.length - 1, T.i + d)); showStep(); }
+function placeTour() {
+  if (!T.on) return;
+  const c = qs('#tourcard'), sp = qs('#tourspot'), W = innerWidth, H = innerHeight, cw = c.offsetWidth, ch = c.offsetHeight, m = 12;
+  const put = (x, y) => { c.style.left = Math.max(m, Math.min(W - cw - m, x)) + 'px'; c.style.top = Math.max(m, Math.min(H - ch - m, y)) + 'px'; };
+  if (!T.el || !T.el.isConnected) {
+    const st = T.steps[T.i], again = T.el && [...document.querySelectorAll(st.sel)].find(e => e.getClientRects().length);
+    T.el = again || null;
+    if (!T.el) { sp.style.display = 'none'; qs('#tourblock').style.background = 'rgba(10,20,40,.5)'; return put((W - cw) / 2, (H - ch) / 2); }
+  }
+  qs('#tourblock').style.background = '';
+  const r = T.el.getBoundingClientRect(), p = 6;
+  const x1 = Math.max(4, r.left - p), y1 = Math.max(4, r.top - p), x2 = Math.min(W - 4, r.right + p);
+  let y2 = Math.min(H - 4, r.bottom + p);
+  const side = x2 + m + cw <= W - m;
+  if (!side && y2 + m + ch > H - m && y1 - m - ch < m) y2 = Math.max(y1 + 60, H - ch - m * 2);   // 大きい対象は、説明と重ならない分だけ囲む
+  Object.assign(sp.style, { display:'block', left:x1 + 'px', top:y1 + 'px', width:Math.max(0, x2 - x1) + 'px', height:Math.max(0, y2 - y1) + 'px' });
+  if (y2 + m + ch <= H - m) put(x1, y2 + m);
+  else if (y1 - m - ch >= m) put(x1, y1 - m - ch);
+  else if (side) put(x2 + m, y1);
+  else put((W - cw) / 2, H - ch - m);
+}
+function endTour(stay, done) {
+  const back = T.from, news = T.news;
+  clearInterval(T.iv); T.run++; T.on = false; T.el = null;
+  document.body.classList.remove('touring');
+  qs('#tourspot').style.display = 'none';
+  if (news && done) markNewsSeen();
+  if (stay) return;
+  filterGroup = back.filterGroup; viewMode = back.viewMode; document.getElementById('q').value = back.q;
+  setTab(back.tab); window.scrollTo(0, back.y);
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !T.on) return closeNews(true);
+  if (!T.on) return;
+  if (e.key === 'Escape') endTour(false, false);
+  else if (e.key === 'ArrowRight' && T.i < T.steps.length - 1) moveTour(1);
+  else if (e.key === 'ArrowLeft' && T.i) moveTour(-1);
+});
+
+
+/* ---------- 新しくなったこと ---------- */
+const KEY_NEWS='earthcom-portal:guide-seen';
+function newsSeen(){try{return JSON.parse(localStorage.getItem(KEY_NEWS))||{};}catch(e){return {};}}
+function newsSave(o){try{localStorage.setItem(KEY_NEWS,JSON.stringify(o));}catch(e){}}
+const appStamp=a=>a.id+'@'+(isNewApp(a)?a.createdAt:a.updatedAt);
+function freshApps(){return state.apps.filter(a=>visibleApp(a)&&a.status==='公開中'&&(isNewApp(a)||isUpdated(a)))
+  .sort((x,y)=>(y.updatedAt||y.createdAt||0)-(x.updatedAt||x.createdAt||0));}
+function newsItems(){
+  const s=newsSeen(), done=s.apps||[];
+  return [...GUIDE_NEWS.filter(n=>n.v>(s.v||0)).map(n=>({t:n.t,b:n.b,tour:n.tour})),
+    ...freshApps().filter(a=>!done.includes(appStamp(a))).map(a=>({t:a.name+(isNewApp(a)?'を追加しました':'が変わりました'),b:(!isNewApp(a)&&a.changelog)||a.desc||'',tour:'app:'+a.id}))];
+}
+function markNewsSeen(){
+  newsSave({v:Math.max(...GUIDE_NEWS.map(n=>n.v)),apps:freshApps().map(appStamp)}); drawGuideMark();
+}
+function drawGuideMark(){document.getElementById('guideNew').hidden=!newsItems().length;}
+const todayKey=()=>new Date().toLocaleDateString('ja-JP');
+function closeNews(later){
+  const b=qs('#newsbox'); if(!b) return;
+  if(later&&b.dataset.auto) newsSave({...newsSeen(),later:todayKey()});
+  b.remove();
+}
+const guideRow=(x,isNew)=>`<div class="nvrow"><div>${isNew?'<span class="nvnew">新</span>':''}<b>${esc(x.t)}</b>
+  ${x.b?`<div class="muted" style="margin-top:3px;line-height:1.75">${esc(x.b.length>80?x.b.slice(0,80)+'…':x.b)}</div>`:''}</div>
+  <button class="btn ghost" data-tour="${esc(x.tour)}">案内する</button></div>`;
+function newsShell(html,auto){
+  closeNews(); const b=document.createElement('div'); b.id='newsbox'; if(auto) b.dataset.auto='1';
+  b.innerHTML=`<div class="nb" role="dialog" aria-label="機能ナビ" tabindex="-1">${html}</div>`;
+  document.body.appendChild(b); bindTours(b);
+  b.onclick=e=>{if(e.target===b) closeNews(true);};
+  b.firstElementChild.focus(); return b;
+}
+function showNews(){
+  drawGuideMark();
+  const list=newsItems();
+  if(!list.length||T.on||newsSeen().later===todayKey()||document.getElementById('modalHost').innerHTML) return;
+  const b=newsShell(`<h2>新しくなったこと</h2><p class="muted">使う場所まで、画面の上で案内します。</p>
+    ${list.slice(0,6).map(x=>guideRow(x)).join('')}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px">
+      <button class="btn" id="nb-all">順番に案内を見る</button><button class="btn ghost" id="nb-ok">確認しました</button>
+      <button class="tourx" id="nb-later">今日はあとで</button></div>`,true);
+  b.querySelector('#nb-all').onclick=()=>startTour(list.slice(0,6).map(x=>x.tour),true);
+  b.querySelector('#nb-ok').onclick=()=>{closeNews();markNewsSeen();};
+  b.querySelector('#nb-later').onclick=()=>closeNews(true);
+}
+function openGuide(){
+  const list=newsItems();
+  const b=newsShell(`<div style="display:flex;align-items:center;gap:12px"><h2 style="flex:1">機能ナビ</h2><button class="tourx" id="nb-close">閉じる</button></div>
+    <p class="muted" style="margin-bottom:12px">「案内する」を押すと、使う場所を枠で示します。</p>
+    <input id="nvq" type="search" placeholder="やりたいことを入れる（例：使い方、要望）" autocomplete="off" aria-label="機能やアプリを探す">
+    <div id="nvlist"></div>`);
+  const draw=()=>{
+    const q=b.querySelector('#nvq').value.trim().toLowerCase();
+    const hit=GUIDES.filter(canTour).filter(t=>!q||(t.t+t.d+t.g).toLowerCase().includes(q));
+    const apps=q?state.apps.filter(a=>visibleApp(a)&&a.status==='公開中'&&(a.name+(a.desc||'')).toLowerCase().includes(q)).slice(0,8):[];
+    const sec=(h,rows)=>rows?`<h4 style="margin:20px 0 0;font-size:14px;color:var(--muted)">${h}</h4>${rows}`:'';
+    b.querySelector('#nvlist').innerHTML=(q?'':sec('新しくなったこと',list.map(x=>guideRow(x,true)).join('')))
+      +sec('アプリ',apps.map(a=>guideRow({t:a.name,b:a.desc,tour:'app:'+a.id})).join(''))
+      +[...new Set(hit.map(t=>t.g))].map(g=>sec(g,hit.filter(t=>t.g===g).map(t=>guideRow({t:t.t,b:t.d,tour:t.id})).join(''))).join('')
+      ||'<p class="muted" style="margin:16px 0 0">合うものがありません。別の言葉で探してください。</p>';
+    bindTours(b);
+  };
+  b.querySelector('#nvq').oninput=draw; draw();
+  b.querySelector('#nb-close').onclick=()=>{closeNews();markNewsSeen();};
+}
+
 (async function init(){
   if(!window.EC){
     document.body.innerHTML='<p style="padding:48px 24px;text-align:center;line-height:2">ログイン画面を読み込めませんでした。<br>通信を確認して、画面を開き直してください。</p>';
@@ -2303,6 +2542,7 @@ function syncControls(){
   await loadAll();
   if(!me.name&&user.full_name){ me={name:user.full_name,dept:me.dept||user.dept_name||''}; saveMe(); }
   syncControls(); applyLockUI(); render();
+  setTimeout(()=>showNews(),500);
 })();
 </script>
 </body>
