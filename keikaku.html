@@ -315,6 +315,7 @@ main{padding:26px 30px 120px;max-width:1220px;width:100%}
 .alstat span{display:block;font-size:22px;font-weight:700;font-family:var(--mono)}.alstat small{color:#777}
 @media(max-width:720px){.alstats{grid-template-columns:repeat(4,1fr)}}
 .alfilter{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.ownerchip{font-size:11.5px;font-weight:700;color:#2F4A6E;background:#EEF3F9;border:1px solid #C9D6E6;border-radius:12px;padding:3px 10px;white-space:nowrap}
 .acttable{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff}
 .acttable th{background:#F3F5F8;text-align:left;padding:7px;border-bottom:2px solid var(--rule);white-space:nowrap}
 .acttable td{padding:7px;border-bottom:1px solid var(--rule);vertical-align:top}
@@ -1077,7 +1078,7 @@ const CFG = {
   SUPABASE_KEY : 'sb_publishable_yAUGrTJjqg56S16D7BI2oQ_pbt1olLa',
   BUCKET       : 'keikaku',
   APP_ID       : 'keikaku',
-  APP_VERSION  : '3.3',
+  APP_VERSION  : '3.4',
   // 紙面表示：印刷用の経営計画書PDF（Supabase Storage の keikaku バケット内）
   PAPER_PDF    : 'paper/19.pdf',
   // 経営コンパスAI：共通のAI中継（APIキーはEdge Function側。HTMLには書かない）
@@ -1261,6 +1262,8 @@ async function loadAll() {
   S.fixes = fixes || [];
   await loadActs();
   await loadStudy();
+  try { const ow = await sbGet('kk_policy_owner', `select=policy_key,owner_name&term=eq.${CFG.TERM}`);
+    S.owners = Object.fromEntries(ow.map(o => [polKey(o.policy_key), o.owner_name])); } catch { S.owners = {}; }
   S.paperRows = paper || [];
   S.paper = Object.fromEntries(S.paperRows.map(r => [polKey(r.policy_key), r]));
   S.links   = links || [];
@@ -1498,7 +1501,7 @@ async function zoomPaper(n) {
 }
 function viewPaperTab(v, t) {
   v.innerHTML = `<div class="eyebrow">章（紙面のみ）</div>
-    <div class="sectitle"><h2>${esc(t.title)}</h2></div>
+    <div class="sectitle"><h2>${esc(t.title)}</h2>${ownerChip(t.title)}</div>
     ${fixBanner(fixesFor(t.title))}
     ${paperBlock(t.paper)}`;
   wire(v);
@@ -1753,6 +1756,7 @@ async function viewSection(v) {
     <div class="sectitle">
       <h2>${esc(s.title)}</h2>
       <div style="display:flex;gap:8px;align-items:center;flex-shrink:0">
+        ${s.level === 1 ? ownerChip(S.tabs.find(x => x.id === s.tab_id)?.title || s.title) : ''}
         ${s.page_no ? `<span class="pagetag">手帳 P.${esc(s.page_no)}</span>` : ''}
         ${S.editor && docLink(s) ? `<a class="btn ghost" style="padding:5px 11px;font-size:11.5px;text-decoration:none" href="${docLink(s)}" target="_blank" rel="noopener">原本を開く</a>` : ''}
         <span class="muted mono" style="font-size:11px">更新 ${fmt(s.updated_at)}</span>
@@ -2947,20 +2951,22 @@ function viewActions(v) {
         ${Object.entries(ACT_ST).map(([k,v]) => `<option value="${k}">${v.l}</option>`).join('')}</select>
       <select id="al-pol"><option value="">方針：すべて</option>${pols.map(p => `<option>${esc(p)}</option>`).join('')}</select>
       <input type="text" id="al-q" placeholder="担当者・キーワード">
+      <select id="al-own"><option value="">方針責任者：すべて</option>${[...new Set(Object.values(S.owners || {}))].map(o => `<option>${esc(o)}</option>`).join('')}</select>
       <label class="muted" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="al-mine"> 自分の担当だけ</label>
     </div>
     <div id="actform-new"></div>
     <div id="actlist"></div>`;
-  ['#al-st','#al-pol','#al-q','#al-mine'].forEach(q => $(q).addEventListener('input', renderActList));
+  ['#al-st','#al-pol','#al-own','#al-q','#al-mine'].forEach(q => $(q).addEventListener('input', renderActList));
   $('#al-csv').onclick = actCsv;
   if ($('#al-new')) $('#al-new').onclick = () => { const box = $('#actform-new'); box.innerHTML = planForm(null, null); bindPlanForm(box, null, null); };
   renderActList();
 }
 function filteredActs() {
-  const st = $('#al-st')?.value || '', pol = $('#al-pol')?.value || '', q = ($('#al-q')?.value || '').trim(), mine = $('#al-mine')?.checked;
+  const st = $('#al-st')?.value || '', pol = $('#al-pol')?.value || '', q = ($('#al-q')?.value || '').trim(), mine = $('#al-mine')?.checked, own = $('#al-own')?.value || '';
   return (S.actions || []).filter(a =>
     (!st || (st === 'open' ? a.status !== 'done' : st === 'over' ? actOverdue(a) : a.status === st)) &&
     (!pol || a.policy_key === pol) &&
+    (!own || ownerOf(a.policy_key) === own) &&
     (!q || [a.title, a.instruction, a.owner, a.basis_ref].join(' ').includes(q)) &&
     (!mine || actMine(a)));
 }
@@ -2977,7 +2983,7 @@ function renderActList() {
     ${list.map((a, i) => { const ls = actLogs(a.id), l = ls[ls.length - 1];
       return `<tr class="${actOverdue(a) ? 'over' : ''}">
         <td class="mono">${i + 1}</td>
-        <td><a href="javascript:void 0" data-actgo="${a.id}">${esc(a.policy_key)}</a><br><span class="muted">${esc(a.basis_ref || '')}</span></td>
+        <td><a href="javascript:void 0" data-actgo="${a.id}">${esc(a.policy_key)}</a><br><span class="muted">${esc(a.basis_ref || '')}${ownerOf(a.policy_key) ? `<br>責任者 ${esc(ownerOf(a.policy_key))}` : ''}</span></td>
         <td><b>${esc(a.title)}</b>${a.done_criteria ? `<br><span class="muted">完了基準：${esc(a.done_criteria)}</span>` : ''}</td>
         <td>${esc(a.owner || '—')}</td>
         <td class="mono ${actOverdue(a) ? 'red' : ''}">${esc(actDue(a))}</td>
@@ -3378,6 +3384,9 @@ function presentStudy(s) {
   ov.requestFullscreen?.().catch(() => {});
 }
 
+/** 方針責任者（kk_policy_owner）。原本の「方針責任者：◯◯」と同じ内容 */
+function ownerOf(title) { return (S.owners || {})[polKey(title)] || ''; }
+function ownerChip(title) { const o = ownerOf(title); return o ? `<span class="ownerchip">方針責任者　${esc(o)}</span>` : ''; }
 const ICONS = {
   home   : '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
   doc    : '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/>',
