@@ -358,7 +358,24 @@ th{font-size:11px;color:var(--muted);font-weight:500;white-space:nowrap}
 td.num,th.num{font-family:var(--num);text-align:right}
 tbody tr:hover{background:#F7FAFC}
 .tbl-wrap{overflow-x:auto}
-.matrix th.rot{writing-mode:vertical-rl;text-orientation:mixed;height:96px;padding:6px 2px;font-size:11px;vertical-align:bottom}
+.matrix th.rot{padding:8px 4px;text-align:center;vertical-align:bottom}
+.matrix th.rot span{display:inline-block;writing-mode:vertical-rl;text-orientation:mixed;height:150px;white-space:normal;text-align:right;line-height:1.35;font-size:11px}
+.matrix th.num{text-align:center;vertical-align:bottom}
+.matrix tr.unit{background:#F3F6FA}
+.matrix tr.unit th.rowh{font-weight:900}
+.matrix tr.sub th.rowh{font-weight:500}
+.matrix tr.zero th.rowh,.matrix tr.zero td{color:var(--muted)}
+.pp-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:12.5px}
+.pp-tools input,.pp-tools select{border:1px solid var(--line);border-radius:8px;padding:8px 11px;font:inherit;background:#fff;min-width:170px}
+.pp-name{font-weight:700;font-size:13px;text-align:left;display:flex;gap:7px;align-items:center;white-space:nowrap}
+.pp-name i{font-style:normal;color:var(--muted);font-size:10px;width:10px}
+.pp-sub{font-size:11px;color:var(--muted);margin-left:17px;white-space:nowrap}
+.fq{display:inline-block;padding:3px 10px;border-radius:100px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--paper);color:var(--muted)}
+.fq.q4{background:var(--teal);color:#fff}.fq.q3{background:rgba(30,122,100,.16);color:#14604E}
+.fq.q2{background:#FFF1D0;color:#8A5F00}.fq.q0{background:rgba(192,69,47,.1);color:var(--rust)}
+.pp-apps span{display:inline-block;margin:2px 10px 2px 0;font-size:12px}.pp-apps b{font-family:var(--num);margin-left:3px}
+tr.pp-det>td{background:#F7FAFC;padding:4px 16px 12px 36px}
+.orgnote{font-size:11.5px;color:var(--muted);margin:0 0 10px;line-height:1.7}
 .matrix td.c{text-align:center;font-family:var(--num);font-weight:700}
 .matrix td.z{color:#D3DBE0;font-weight:400}
 .matrix td.hot{background:rgba(245,180,35,.2)}
@@ -659,7 +676,7 @@ body.touring #tourblock,body.touring #tourcard{display:block}
         <div class="panel-bd" id="appRank"></div>
       </div>
       <div class="panel">
-        <div class="panel-hd"><h2>部署別 利用状況</h2><span class="note">回数と、使った人数</span></div>
+        <div class="panel-hd"><h2>部署別 利用状況</h2><span class="note">組織図アプリの部ごとの回数と、使った人数</span></div>
         <div class="panel-bd" id="deptRank"></div>
       </div>
     </div>
@@ -671,6 +688,20 @@ body.touring #tourblock,body.touring #tourcard{display:block}
           <button class="chip" id="mxDept" aria-pressed="false" onclick="setMatrix('dept')">部署別</button>
         </div></div>
       <div class="panel-bd tbl-wrap" id="matrix"></div>
+    </div>
+
+    <div class="panel" id="personPanel">
+      <div class="panel-hd"><h2>個人別 利用頻度</h2><span class="note">氏名を押すと、アプリごとの内訳が開きます</span>
+        <div class="chips" style="margin-left:auto" id="ppChips"></div></div>
+      <div class="panel-bd">
+        <div class="pp-tools">
+          <input id="ppQ" type="search" placeholder="氏名・アプリ名で探す" aria-label="氏名・アプリ名で探す" oninput="pp.q=this.value;renderPeople()">
+          <select id="ppUnit" aria-label="部署で絞り込む" onchange="pp.unit=this.value;renderPeople()"></select>
+          <span id="ppSum"></span>
+        </div>
+        <div class="tbl-wrap" id="people"></div>
+        <p class="orgnote" style="margin:10px 0 0">頻度は「使った日数」から出しています（ほぼ毎日＝週4日以上、週2〜3日、週1日ほど、月に数日）。数えているのは、社内アプリ盤から開いた分と、計測タグを入れたアプリの分です。ブックマークなどから直接開いた分は入らないため、「記録なし」でも使っている場合があります。</p>
+      </div>
     </div>
 
     <div class="panel">
@@ -754,7 +785,7 @@ body.touring #tourblock,body.touring #tourcard{display:block}
     </div>
 
     <div class="panel">
-      <div class="panel-hd"><h2>名簿（社員と部署）</h2><span class="note">計測タグ経由の記録に部署を補います</span></div>
+      <div class="panel-hd"><h2>名簿（社員と部署）</h2><span class="note">所属は組織図アプリから自動で入ります。ここは、組織図に名前がない方の部署を決めるときだけ使います</span></div>
       <div class="panel-bd">
         <div id="roster" style="margin-bottom:12px"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
@@ -986,7 +1017,75 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const yen=n=>'¥'+Math.round(n).toLocaleString('ja-JP');
 const scopeOf=a=>a.scope==='限定'?'限定':'全社';
 const appById=id=>state.apps.find(a=>a.id===id);
-const deptOf=e=>e.d||state.roster[e.u]||'未設定';
+const rawDeptOf=e=>e.d||state.roster[e.u]||'未設定';
+const deptOf=e=>ORG?placeOf(e).dept:rawDeptOf(e);
+
+/* =========================================================
+   組織図アプリ（EARTHCOM ORG DESIGN）の正式組織に合わせる
+   部署名・並び順・所属は、組織図アプリに保存された内容をそのまま使う。
+   利用ログは書き換えず、表示するときに氏名から今の所属へ読み替える。
+   ========================================================= */
+let ORG=null;
+/* 登録し直す前の番号で残っている記録を、今のアプリに合わせる */
+const OLD_APP_ID={a1787719634386:'r-nippo',a1788869338849:'r-refort-quick-sim',a1787004646395:'r-bumoncho',a1788698791199:'r-houshin',a1790986149523:'r-houshin'};
+const NO_ORG='組織図で特定できない方';
+const normName=n=>String(n||'').normalize('NFKC').replace(/\(.*?\)/g,'').replace(/\s+/g,'');
+function setOrg(row){
+  ORG=null;
+  if(!row||!Array.isArray(row.depts)||!row.depts.length) return;
+  const byId=new Map(row.depts.map(d=>[d.id,d])), kids=new Map();
+  row.depts.forEach(d=>{const k=byId.has(d.parentId)?d.parentId:''; (kids.get(k)||kids.set(k,[]).get(k)).push(d);});
+  const officer=d=>/取締役/.test(d.name);      /* 役員の枠には、配下の部の回数を足さない */
+  const up=d=>{const q=byId.get(d.parentId); return q&&!officer(q)&&!officer(d)?q:null;};
+  const path=d=>{const a=[],seen=new Set(); while(d&&!seen.has(d.id)){seen.add(d.id);a.push(d);d=up(d);} return a;};
+  const order=[], seen=new Set();
+  const walk=d=>{if(seen.has(d.id)) return; seen.add(d.id); order.push({id:d.id,name:d.name,depth:path(d).length-1});
+    const k=kids.get(d.id)||[]; [...k.filter(officer),...k.filter(x=>!officer(x))].forEach(walk);};
+  (kids.get('')||[]).forEach(walk);
+  const people=(row.people||[]).filter(x=>x&&x.name&&!/^[（(]/.test(x.name)&&!['退職','採用予定','内定'].includes(x.status)&&byId.has(x.deptId))
+    .map(x=>({name:normName(x.name),deptId:x.deptId}));
+  ORG={byId,order,people,path,at:row.updated_at,memo:new Map()};
+}
+async function orgLoad(){
+  try{
+    const r=await sbFetch(sbBase()+'org_design_state?id=eq.main&select=updated_at,depts:data->official->depts,people:data->official->people',
+      {headers:{apikey:state.sb.key}});
+    if(!r.ok) throw new Error(r.status);
+    setOrg((await r.json())[0]);
+  }catch(e){ ORG=null; }
+}
+/* 氏名（名字だけの記録も含む）→ 組織図の本人と所属 */
+function placeOf(e){
+  const key=e.u+'|'+(e.d||''); if(ORG.memo.has(key)) return ORG.memo.get(key);
+  const n=normName(e.u), h=normName(e.d), D=id=>ORG.byId.get(id);
+  const hit=(d,user,known)=>({id:d.id,dept:d.name,unit:ORG.path(d).slice(-1)[0].name,user,known});
+  let c=ORG.people.filter(p=>p.name===n), out=null;
+  if(!c.length&&n.length) c=ORG.people.filter(p=>p.name.startsWith(n));
+  if(c.length>1){ const f=c.filter(p=>h&&p.name===n+h); if(f.length) c=f; }
+  if(c.length>1&&h){ const f=c.filter(p=>ORG.path(D(p.deptId)).some(d=>normName(d.name)===h)); if(f.length) c=f; }
+  if(c.length===1) out=hit(D(c[0].deptId),c[0].name,true);
+  else if(c.length>1){      /* 同じ名字が複数：全員に共通する上の部までで止める */
+    const ps=c.map(p=>ORG.path(D(p.deptId)));
+    const common=ps[0].find(d=>ps.every(a=>a.includes(d)));
+    if(common){out=hit(common,e.u,true); out.cands=c.map(p=>p.name);}
+  }else if(n.length>1){
+    const ds=ORG.order.filter(d=>/取締役/.test(d.name)&&normName(d.name).endsWith(n)&&D(d.id).parentId);
+    if(ds.length===1){const q=ORG.people.filter(p=>p.deptId===ds[0].id); out=hit(D(ds[0].id),q.length===1?q[0].name:e.u,true);}
+  }
+  if(!out){ const m=normName(state.roster[e.u]), d=m&&ORG.order.find(x=>normName(x.name)===m); if(d) out=hit(D(d.id),e.u,false); }
+  out=out||{id:'',dept:NO_ORG,unit:NO_ORG,user:e.u,known:false};
+  ORG.memo.set(key,out); return out;
+}
+const userOf=e=>ORG?placeOf(e).user:e.u;
+const deptNames=()=>ORG?ORG.order.map(d=>d.name):[...new Set([...DEPTS,...Object.values(state.roster)])];
+/* 自分の所属も組織図に合わせる（名字だけの登録は、ログイン中の氏名で補う） */
+function syncMe(full){
+  if(!ORG||!me.name) return;
+  const before=JSON.stringify(me), f=normName(full);
+  if(f&&f!==normName(me.name)&&f.startsWith(normName(me.name))&&ORG.people.some(p=>p.name===f)) me.name=f;
+  const q=placeOf({u:me.name,d:me.dept}); if(q.id) me.dept=q.dept;
+  if(JSON.stringify(me)!==before) saveMe();
+}
 const isNewApp=a=>a.createdAt&&(Date.now()-a.createdAt)<FRESH_DAYS*864e5;
 const isUpdated=a=>!isNewApp(a)&&a.updatedAt&&(Date.now()-a.updatedAt)<FRESH_DAYS*864e5&&a.changelog;
 const openReqs=id=>reqs.filter(r=>r.a===id&&r.st!=='完了').length;
@@ -1020,7 +1119,7 @@ async function loadAll(){
   if(state.sb.on&&state.sb.url&&state.sb.key){
     sbLive=await sbVerify();
     if(sbLive){
-      await sbConfigLoad(); await sbLoad(); await sbReqLoad();
+      await sbConfigLoad(); await sbLoad(); await sbReqLoad(); await orgLoad();
       if(!configFound){ sbLive=false; sbError='アプリ一覧を読み込めませんでした。画面を開き直してください。'; }
     }
   }
@@ -1068,11 +1167,15 @@ function sbHeaders(){return{apikey:state.sb.key,Authorization:'Bearer '+state.sb
   'Content-Type':'application/json',Prefer:'return=minimal'};}
 async function sbLoad(){
   try{
-    const url=state.sb.url.replace(/\/+$/,'')+'/rest/v1/app_usage?select=app_id,user_name,dept,used_at&order=used_at.desc&limit=5000';
-    const r=await sbFetch(url,{headers:{apikey:state.sb.key,Authorization:'Bearer '+state.sb.key}});
-    if(!r.ok) throw new Error(r.status);
-    const rows=await r.json();
-    usage=rows.map(x=>({a:x.app_id,u:x.user_name||'未設定',d:x.dept||'',t:new Date(x.used_at).getTime(),s:'tag'}))
+    const url=state.sb.url.replace(/\/+$/,'')+'/rest/v1/app_usage?select=app_id,user_name,dept,used_at&order=used_at.desc,id.desc&limit=1000';
+    const rows=[];
+    for(let off=0;off<50000;off+=1000){      /* 1回に読めるのは1000件までなので、続きを順に読む */
+      const r=await sbFetch(url+'&offset='+off,{headers:{apikey:state.sb.key,Authorization:'Bearer '+state.sb.key}});
+      if(!r.ok) throw new Error(r.status);
+      const part=await r.json(); rows.push(...part);
+      if(part.length<1000) break;
+    }
+    usage=rows.map(x=>({a:OLD_APP_ID[x.app_id]||x.app_id,u:x.user_name||'未設定',d:x.dept||'',t:new Date(x.used_at).getTime(),s:'tag'}))
               .sort((p,q)=>p.t-q.t);
     return true;
   }catch(e){ return false; }
@@ -1176,7 +1279,7 @@ async function saveSb(on){
             key:document.getElementById('sbKey').value.trim(),on:!!on};
   if(on){if(!state.sb.url||!state.sb.key){toast('URLとキーの両方を入れてください');return;}
     sbLive=await sbVerify();
-    if(sbLive){ await sbConfigLoad(); await sbLoad(); await sbReqLoad(); await sbConfigSave(); }
+    if(sbLive){ await sbConfigLoad(); await sbLoad(); await sbReqLoad(); await orgLoad(); await sbConfigSave(); }
     updateSbStatus();
     toast(sbLive?'接続しました。今の一覧をSupabaseに保存しました':(sbError||'接続できませんでした'));}
   else{sbLive=false; updateSbStatus(); toast('接続を解除しました');}
@@ -1389,13 +1492,18 @@ function periodStart(){
 function stats(from,to){
   const start=from!==undefined?from:periodStart(), end=to!==undefined?to:Infinity;
   const ev=usage.filter(e=>e.t>=start&&e.t<end&&appById(e.a)&&(unlocked||scopeOf(appById(e.a))==='全社'));
-  const byApp={},byUser={},byDept={},cross={},crossD={},deptUsers={};
+  const byApp={},byUser={},byDept={},cross={},crossD={},deptUsers={},userDept={},orgTot={},known=new Set();
   ev.forEach(e=>{
-    const d=deptOf(e);
-    byApp[e.a]=(byApp[e.a]||0)+1; byUser[e.u]=(byUser[e.u]||0)+1; byDept[d]=(byDept[d]||0)+1;
-    (deptUsers[d]=deptUsers[d]||new Set()).add(e.u);
-    (cross[e.u]=cross[e.u]||{})[e.a]=(cross[e.u][e.a]||0)+1;
-    (crossD[d]=crossD[d]||{})[e.a]=(crossD[d][e.a]||0)+1;
+    /* d＝部のまとまり（組織図のいちばん上の部）、u＝組織図の氏名 */
+    const q=ORG?placeOf(e):null, d=q?q.unit:rawDeptOf(e), u=q?q.user:e.u;
+    byApp[e.a]=(byApp[e.a]||0)+1; byUser[u]=(byUser[u]||0)+1; byDept[d]=(byDept[d]||0)+1;
+    (deptUsers[d]=deptUsers[d]||new Set()).add(u);
+    (cross[u]=cross[u]||{})[e.a]=(cross[u][e.a]||0)+1;
+    userDept[u]=q?q.dept:(state.roster[u]||'');
+    if(q&&q.known) known.add(u);
+    /* 課の回数は、上の部にも足す */
+    (q?(q.id?ORG.path(ORG.byId.get(q.id)).map(x=>x.id):[NO_ORG]):[d]).forEach(k=>{
+      orgTot[k]=(orgTot[k]||0)+1; (crossD[k]=crossD[k]||{})[e.a]=(crossD[k][e.a]||0)+1; });
   });
   const pool=state.apps.filter(a=>unlocked||scopeOf(a)==='全社');
   const live=pool.filter(a=>a.status==='公開中');
@@ -1404,7 +1512,7 @@ function stats(from,to){
   const deptRank=Object.entries(byDept).sort((x,y)=>y[1]-x[1]);
   const savedMin=ev.reduce((s,e)=>s+(+appById(e.a).perUse||0),0);
   const buildMin=pool.reduce((s,a)=>s+(+a.build||0),0);
-  return {ev,byApp,byUser,byDept,cross,crossD,deptUsers,pool,live,appRank,userRank,deptRank,
+  return {ev,byApp,byUser,byDept,cross,crossD,deptUsers,userDept,orgTot,known,pool,live,appRank,userRank,deptRank,
           count:ev.length,users:userRank.length,usedApps:appRank.length,savedH:savedMin/60,buildH:buildMin/60};
 }
 function monthly(n){
@@ -1448,9 +1556,9 @@ function renderHero(m,cur,prev){
   document.getElementById('rTop').textContent=m.appRank[0]?appById(m.appRank[0][0]).name:'—';
   /* タイル */
   document.getElementById('tUsers').textContent=m.users;
-  const rc=Object.keys(state.roster).length, bw=document.getElementById('tUsersBarWrap'), sub=document.getElementById('tUsersSub');
-  if(rc){bw.hidden=false; document.getElementById('tUsersBar').style.width=Math.min(100,m.users/rc*100)+'%';
-    sub.textContent=`名簿 ${rc} 人のうち ${Math.round(m.users/rc*100)}%`; sub.className='ts ok';}
+  const rc=ORG?ORG.people.length:Object.keys(state.roster).length, ru=ORG?m.known.size:m.users, bw=document.getElementById('tUsersBarWrap'), sub=document.getElementById('tUsersSub');
+  if(rc){bw.hidden=false; document.getElementById('tUsersBar').style.width=Math.min(100,ru/rc*100)+'%';
+    sub.textContent=`${ORG?'組織図':'名簿'} ${rc} 人のうち ${Math.round(ru/rc*100)}%`; sub.className='ts ok';}
   else{bw.hidden=true; sub.textContent='今月アプリを開いた社員'; sub.className='ts';}
   document.getElementById('tNew').textContent=state.apps.filter(a=>visibleApp(a)&&a.status!=='停止中'&&(isNewApp(a)||isUpdated(a))).length;
   document.getElementById('tReq').textContent=reqs.filter(r=>r.st!=='完了'&&visibleApp(appById(r.a))).length;
@@ -1526,6 +1634,67 @@ function setView(v){viewMode=v;
   document.getElementById('vGrid').setAttribute('aria-pressed',v==='grid');
   document.getElementById('vList').setAttribute('aria-pressed',v==='list');
   render();}
+/* =========================================================
+   個人別 利用頻度
+   ========================================================= */
+const pp={period:'d30',unit:'',q:'',open:new Set()};
+const PP_PERIODS={'直近30日':'d30','直近90日':'d90','全期間':'all'};
+const dayKey=t=>new Date(t).toLocaleDateString('sv-SE');
+function freqOf(days,span){
+  if(!days) return ['記録なし','q0'];
+  const w=days/(span/7);
+  return w>=3.5?['ほぼ毎日','q4']:w>=1.5?['週2〜3日','q3']:w>=0.75?['週1日ほど','q2']:['月に数日','q1'];
+}
+function peopleStats(){
+  const pool=usage.filter(e=>appById(e.a)&&(unlocked||scopeOf(appById(e.a))==='全社'));
+  const first=pool.reduce((m,e)=>Math.min(m,e.t),Date.now());
+  const back=pp.period==='d30'?30:pp.period==='d90'?90:1e6;
+  const start=Math.max(first,Date.now()-back*864e5), span=Math.max(7,(Date.now()-start)/864e5);
+  const P=new Map(), vague=new Map();
+  const get=(u,dept,unit)=>P.get(u)||P.set(u,{u,dept,unit,n:0,days:new Set(),last:0,ever:0,apps:{}}).get(u);
+  if(ORG) ORG.people.forEach(x=>{const a=ORG.path(ORG.byId.get(x.deptId)); get(x.name,a[0].name,a[a.length-1].name);});
+  pool.forEach(e=>{
+    const q=ORG?placeOf(e):{user:e.u,dept:rawDeptOf(e),unit:rawDeptOf(e)};
+    if(e.t<start&&!P.has(q.user)) return;      /* 期間外にしか記録がない組織図外の方は出さない */
+    const r=get(q.user,q.dept,q.unit); r.ever=Math.max(r.ever,e.t);
+    if(q.cands) r.vague=true;
+    if(e.t<start) return;
+    if(q.cands) q.cands.forEach(c=>vague.set(c,q.user));
+    const k=dayKey(e.t), a=r.apps[e.a]||(r.apps[e.a]={id:e.a,n:0,days:new Set(),last:0});
+    r.n++; r.days.add(k); r.last=Math.max(r.last,e.t); a.n++; a.days.add(k); a.last=Math.max(a.last,e.t);
+  });
+  const list=[...P.values()].filter(r=>!r.vague||r.n);
+  list.forEach(r=>{r.list=Object.values(r.apps).sort((x,y)=>y.n-x.n); r.check=!r.n&&vague.get(r.u);});
+  list.sort((x,y)=>y.days.size-x.days.size||y.n-x.n||x.u.localeCompare(y.u,'ja'));
+  return {list,span};
+}
+function renderPeople(){
+  const {list,span}=peopleStats();
+  document.getElementById('ppChips').innerHTML=Object.entries(PP_PERIODS).map(([l,v])=>
+    `<button class="chip" aria-pressed="${pp.period===v}" onclick="pp.period='${v}';renderPeople()">${l}</button>`).join('');
+  const seen=new Set(list.map(r=>r.unit)), units=ORG?[...ORG.order.filter(d=>!d.depth&&seen.has(d.name)).map(d=>d.name),...(seen.has(NO_ORG)?[NO_ORG]:[])]:[...seen];
+  if(pp.unit&&!units.includes(pp.unit)) pp.unit='';
+  document.getElementById('ppUnit').innerHTML='<option value="">すべての部署</option>'+units.map(u=>`<option ${u===pp.unit?'selected':''}>${esc(u)}</option>`).join('');
+  const q=pp.q.trim().toLowerCase(), qn=normName(q);
+  const rows=list.filter(r=>(!pp.unit||r.unit===pp.unit)&&(!q||normName(r.u).includes(qn)||r.list.some(a=>appById(a.id).name.toLowerCase().includes(q))));
+  const none=rows.filter(r=>!r.n&&!r.check).length;
+  document.getElementById('ppSum').innerHTML=`${rows.length}人のうち <b>${rows.filter(r=>r.n).length}人</b>に記録あり、<b>${none}人</b>は記録なし`;
+  const md=t=>new Date(t).toLocaleDateString('ja-JP',{year:'numeric',month:'numeric',day:'numeric'});
+  const fq=d=>{const [l,c]=freqOf(d,span); return `<span class="fq ${c}">${l}</span>`;};
+  document.getElementById('people').innerHTML=rows.length?`
+    <table><thead><tr><th>氏名・所属</th><th>頻度</th><th class="num">使った日数</th><th class="num">回数</th><th>最後に使った日</th><th>よく使うアプリ（回数）</th></tr></thead><tbody>
+    ${rows.map(r=>{const op=pp.open.has(r.u)&&r.n;
+      return `<tr><td>${r.n?`<button class="pp-name" aria-expanded="${!!op}" data-u="${esc(r.u)}" onclick="togglePerson(this.dataset.u)"><i>${op?'▼':'▶'}</i>${esc(r.u)}</button>`:`<span class="pp-name"><i></i>${esc(r.u)}</span>`}
+          <div class="pp-sub">${esc(r.dept)}${r.vague?'／名字だけの記録':''}</div></td>
+        <td>${r.check?'<span class="fq">要確認</span>':fq(r.days.size)}</td>
+        <td class="num">${r.days.size}日</td><td class="num"><b>${r.n}</b></td>
+        <td style="white-space:nowrap">${r.ever?md(r.ever):'—'}</td>
+        <td class="pp-apps">${r.check?`「${esc(r.check)}」とだけ記録された分があり、ご本人か区別できません`:r.list.slice(0,3).map(a=>`<span>${esc(appById(a.id).name)}<b>${a.n}</b></span>`).join('')+(r.list.length>3?`<span style="color:var(--muted)">ほか${r.list.length-3}件</span>`:'')}</td></tr>
+        ${op?`<tr class="pp-det"><td colspan="6"><table><thead><tr><th>アプリ</th><th>頻度</th><th class="num">使った日数</th><th class="num">回数</th><th>最後に使った日</th></tr></thead><tbody>
+          ${r.list.map(a=>`<tr><td>${esc(appById(a.id).name)}</td><td>${fq(a.days.size)}</td><td class="num">${a.days.size}日</td><td class="num">${a.n}</td><td>${md(a.last)}</td></tr>`).join('')}</tbody></table></td></tr>`:''}`;}).join('')}
+    </tbody></table>`:'<div class="empty"><b>当てはまる方がいません</b>絞り込みを変えてみてください。</div>';
+}
+function togglePerson(u){pp.open.has(u)?pp.open.delete(u):pp.open.add(u); renderPeople();}
 function setMatrix(v){matrixBy=v;
   document.getElementById('mxUser').setAttribute('aria-pressed',v==='user');
   document.getElementById('mxDept').setAttribute('aria-pressed',v==='dept');
@@ -1842,20 +2011,29 @@ function renderAdmin(s,mo){
     :'<div class="empty"><b>部署の記録がありません</b>名簿に社員と部署を登録すると集計されます。</div>';
   const maxU=s.userRank[0]?s.userRank[0][1]:0;
   document.getElementById('userRank').innerHTML=s.userRank.length
-    ?s.userRank.map(([u,v])=>bar(u+(state.roster[u]?'（'+state.roster[u]+'）':''),v,maxU,'user','回')).join('')
+    ?s.userRank.map(([u,v])=>bar(u+(s.userDept[u]?'（'+s.userDept[u]+'）':''),v,maxU,'user','回')).join('')
     :'<div class="empty"><b>まだ利用者がいません</b>各自が右上で名前を設定すると集計されます。</div>';
 
   const cols=s.appRank.slice(0,8).map(([id])=>id);
-  const rows=matrixBy==='user'?s.userRank.slice(0,15).map(([u])=>u):s.deptRank.map(([d])=>d);
-  const src=matrixBy==='user'?s.cross:s.crossD, tot=matrixBy==='user'?s.byUser:s.byDept;
-  document.getElementById('matrix').innerHTML=rows.length?`
-    <table class="matrix"><thead><tr><th class="rowh">${matrixBy==='user'?'社員':'部署'}</th>
-      ${cols.map(id=>`<th class="rot">${esc(appById(id).name)}</th>`).join('')}<th class="num">合計</th></tr></thead>
-      <tbody>${rows.map(r=>`<tr><th class="rowh">${esc(r)}</th>
-        ${cols.map(id=>{const v=(src[r]||{})[id]||0;
+  const byU=matrixBy==='user';
+  const rows=byU?s.userRank.slice(0,15).map(([u])=>({k:u,name:u}))
+    :ORG?[...ORG.order.map(d=>({k:d.id,name:d.name,depth:d.depth})),...(s.orgTot[NO_ORG]?[{k:NO_ORG,name:NO_ORG,depth:0}]:[])]
+    :s.deptRank.map(([d])=>({k:d,name:d}));
+  const src=byU?s.cross:s.crossD, tot=byU?s.byUser:s.orgTot, tree=!byU&&ORG;
+  const more=s.appRank.length>cols.length;
+  const note=byU?'':ORG?`部署名と並びは組織図アプリ（${new Date(ORG.at).toLocaleDateString('ja-JP')} 保存の正式組織）と同じです。過去の記録も、今の所属で数えています。色のついた行の回数には、その下の課の分も入っています。`
+    :'組織図アプリを読み込めなかったため、記録されたときの部署名で表示しています。';
+  document.getElementById('matrix').innerHTML=s.ev.length?`${note?`<p class="orgnote">${note}</p>`:''}
+    <table class="matrix"><thead><tr><th class="rowh">${byU?'社員':'部署'}</th>
+      ${cols.map(id=>`<th class="rot"><span>${esc(appById(id).name)}</span></th>`).join('')}${more?'<th class="num">ほかの<br>アプリ</th>':''}<th class="num">合計</th></tr></thead>
+      <tbody>${rows.map(r=>{const t=tot[r.k]||0; let rest=t;
+        return `<tr class="${tree?(r.depth?'sub':'unit'):''}${t?'':' zero'}"><th class="rowh"${r.depth?` style="padding-left:${10+r.depth*20}px"`:''}>${esc(r.name)}</th>
+        ${cols.map(id=>{const v=(src[r.k]||{})[id]||0; rest-=v;
           return `<td class="c ${v===0?'z':(v>=maxA*0.4?'hot':'warm')}">${v||'·'}</td>`;}).join('')}
-        <td class="c">${tot[r]}</td></tr>`).join('')}</tbody></table>`
+        ${more?`<td class="c ${rest?'':'z'}">${rest||'·'}</td>`:''}<td class="c">${t}</td></tr>`;}).join('')}</tbody></table>`
     :'<div class="empty"><b>表示できる記録がありません</b>期間を「全期間」に広げてみてください。</div>';
+
+  renderPeople();
 
   /* 要望 */
   const rl=reqs.filter(r=>appById(r.a)&&(unlocked||scopeOf(appById(r.a))==='全社'))
@@ -1881,7 +2059,7 @@ function renderAdmin(s,mo){
 
   document.getElementById('recent').innerHTML=usage.slice(-20).reverse()
     .filter(e=>appById(e.a)&&(unlocked||scopeOf(appById(e.a))==='全社'))
-    .map(e=>`<li><time>${ago(e.t)}</time><span><b>${esc(e.u)}</b>${state.roster[e.u]||e.d?`（${esc(deptOf(e))}）`:''} が ${esc(appById(e.a).name)}</span></li>`).join('')
+    .map(e=>`<li><time>${ago(e.t)}</time><span><b>${esc(userOf(e))}</b>${ORG||state.roster[e.u]||e.d?`（${esc(deptOf(e))}）`:''} が ${esc(appById(e.a).name)}</span></li>`).join('')
     ||'<div class="empty"><b>記録はまだありません</b></div>';
 
   document.getElementById('unused').innerHTML=unusedList.length
@@ -1922,7 +2100,7 @@ function renderAdmin(s,mo){
     ?rs.map(([n,d])=>`<span class="badge notag" style="margin:0 6px 6px 0;padding:5px 10px;font-size:12px">
        ${esc(n)}：${esc(d)} <button onclick="delRoster('${esc(n)}')" style="color:var(--muted);margin-left:4px">×</button></span>`).join('')
     :'<div class="hint" style="margin:0">まだ登録がありません。氏名と部署を追加すると、部署別の集計ができます。</div>';
-  document.getElementById('deptList').innerHTML=[...new Set([...DEPTS,...Object.values(state.roster)])]
+  document.getElementById('deptList').innerHTML=deptNames()
     .map(d=>`<option value="${esc(d)}">`).join('');
   document.getElementById('sbUrl').value=state.sb.url||'';
   document.getElementById('sbKey').value=state.sb.key||'';
@@ -2060,26 +2238,30 @@ function copyReport(){
    名前・鍵・編集
    ========================================================= */
 function askName(thenOpen){
-  const depts=[...new Set([...DEPTS,...Object.values(state.roster)])];
+  const depts=deptNames();
   document.getElementById('modalHost').innerHTML=`
   <div class="mask" onclick="if(event.target===this)closeModal()">
     <div class="modal" role="dialog" aria-modal="true" style="max-width:430px">
       <div class="modal-hd"><h2>あなたの名前と部署</h2><button onclick="closeModal()" aria-label="閉じる">×</button></div>
       <div class="modal-bd"><div class="f2">
-        <div class="field"><label>氏名</label><input id="fMe" value="${esc(me.name)}" placeholder="例：村田"></div>
-        <div class="field"><label>部署</label><input id="fDept" value="${esc(me.dept)}" list="deptPick" placeholder="例：営業部">
+        <div class="field"><label>氏名</label><input id="fMe" value="${esc(me.name)}" placeholder="例：村田悠真" oninput="fillDept()"></div>
+        <div class="field"><label>部署</label><input id="fDept" value="${esc(me.dept)}" list="deptPick" placeholder="例：${esc(ORG?'生産管理課':'営業部')}">
           <datalist id="deptPick">${depts.map(d=>`<option value="${esc(d)}">`).join('')}</datalist></div></div>
-        <div class="hint">どの部署でどのアプリが使われているかを集計するために使います。この端末に保存されます。</div></div>
+        <div class="hint">どの部署でどのアプリが使われているかを集計するために使います。${ORG?'氏名を入れると、組織図アプリの所属が自動で入ります。':''}この端末に保存されます。</div></div>
       <div class="modal-ft"><button class="btn ghost" onclick="closeModal()">やめる</button>
         <button class="btn" onclick="saveName('${thenOpen||''}')">決定</button></div>
     </div></div>`;
   setTimeout(()=>document.getElementById('fMe').focus(),30);
 }
+function fillDept(){
+  if(!ORG) return; const n=normName(document.getElementById('fMe').value), p=ORG.people.filter(x=>x.name===n);
+  if(p.length===1) document.getElementById('fDept').value=ORG.byId.get(p[0].deptId).name;
+}
 function saveName(thenOpen){
   const v=document.getElementById('fMe').value.trim(), d=document.getElementById('fDept').value.trim();
   if(!v){toast('名前を入れてください');return;}
-  me={name:v,dept:d}; saveMe();
-  if(d&&state.roster[v]!==d){state.roster[v]=d; saveApps();}
+  me={name:v,dept:d}; saveMe(); syncMe();
+  if(!ORG&&d&&state.roster[v]!==d){state.roster[v]=d; saveApps();}
   closeModal(); render();
   if(thenOpen) openApp(thenOpen);
 }
@@ -2362,6 +2544,7 @@ const GUIDES=[
     {sel:'#lockBtn',t:'鍵の印を押します',b:'管理キーを入れると、限定公開のアプリと「活用状況」が表示されます。'}]},
   {id:'stat',g:'管理',t:'活用状況を見る',d:'だれが、どのアプリを、何回使ったか',when:()=>unlocked,steps:[
     {tab:'admin',sel:'#tabAdmin',t:'「活用状況」を開きます',b:'アプリ別・部署別・社員別の利用回数がわかります。'},
+    {tab:'admin',sel:'#personPanel',t:'個人別 利用頻度',b:'だれが、どのアプリを、どのくらいの頻度で使っているかがわかります。氏名を押すと内訳が開きます。'},
     {tab:'admin',sel:'#reqList',t:'社員からの要望',b:'対応が終わったものは、ここで完了にします。'}]},
   {id:'add',g:'管理',t:'アプリを追加する',d:'新しいアプリを社内アプリ盤に載せる',when:()=>unlocked,steps:[
     {tab:'admin',sel:'button[onclick="openEditor()"]',t:'「アプリを追加」を押します',b:'名前、説明、URL、使い方を入れて保存します。社員には「新しくなったこと」として自動で案内されます。'}]}
@@ -2541,6 +2724,7 @@ function openGuide(){
   const user=await EC.guard({allow:['admin','manager','sales','field','viewer']});
   await loadAll();
   if(!me.name&&user.full_name){ me={name:user.full_name,dept:me.dept||user.dept_name||''}; saveMe(); }
+  syncMe(user.full_name);
   syncControls(); applyLockUI(); render();
   setTimeout(()=>showNews(),500);
 })();
